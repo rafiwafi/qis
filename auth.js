@@ -3,20 +3,20 @@
 // ============================================================
 
 async function requireAuth(expectedRole = null) {
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session } } = await sb.auth.getSession();
   if (!session) {
     window.location.href = 'index.html';
     return null;
   }
 
-  const { data: profile } = await supabase
+  const { data: profile } = await sb
     .from('profiles')
     .select('role, full_name')
     .eq('id', session.user.id)
     .single();
 
   if (expectedRole && profile?.role !== expectedRole) {
-    await supabase.auth.signOut();
+    await sb.auth.signOut();
     window.location.href = 'index.html';
     return null;
   }
@@ -25,7 +25,7 @@ async function requireAuth(expectedRole = null) {
 }
 
 async function logout() {
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
   window.location.href = 'index.html';
 }
 
