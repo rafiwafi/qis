@@ -3,8 +3,8 @@
 // ============================================================
 // Replace with your actual values if different
 
-const SUPABASE_URL = 'https://yciaifvzyoozmirtezgm.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_CsvcSt4O9WYDVh8DC5Sdlg_BKjSEKbw';
+const SUPABASE_URL = 'https://petwshamucezcifbgmpz.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_4DFTRqghQBCD0R4VK4Wehw_jxWWuMd6';
 
 // Initialize Supabase client
 const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
