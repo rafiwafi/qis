@@ -46,12 +46,12 @@
     }
 
     async function loadSettings() {
-      const { data } = await supabase.from('settings').select('key, value');
+      const { data } = await sb.from('settings').select('key, value');
       (data || []).forEach(s => { settings[s.key] = typeof s.value === 'string' ? JSON.parse(s.value) : s.value; });
     }
 
     async function loadMembers() {
-      const { data, error } = await supabase
+      const { data, error } = await sb
         .from('members')
         .select('*')
         .order('group_code')
@@ -84,7 +84,7 @@
       });
 
       // Pending payments count
-      const { count: pendingCount } = await supabase
+      const { count: pendingCount } = await sb
         .from('payments')
         .select('*', { count: 'exact', head: true })
         .eq('status', 'pending');
@@ -92,7 +92,7 @@
       // Confirmed this month
       const monthStart = new Date();
       monthStart.setDate(1);
-      const { data: monthPays } = await supabase
+      const { data: monthPays } = await sb
         .from('payments')
         .select('total_amount')
         .eq('status', 'confirmed')
@@ -296,7 +296,7 @@
       try {
         // 1. Create auth user (email = uid@qis.local, password = mobile)
         const email = `${uid.toLowerCase()}@qis.local`;
-        const { data: authData, error: authErr } = await supabase.auth.signUp({
+        const { data: authData, error: authErr } = await sb.auth.signUp({
           email,
           password: mobile,
           options: { data: { full_name: name } }
@@ -313,7 +313,7 @@
         const authUserId = authData?.user?.id || null;
 
         // 2. Insert member
-        const { data: member, error: mErr } = await supabase
+        const { data: member, error: mErr } = await sb
           .from('members')
           .insert({
             uid,
@@ -337,11 +337,11 @@
         if (obR) obs.push({ member_id: member.id, fund: 'ramadan', amount: obR });
         if (obF) obs.push({ member_id: member.id, fund: 'food', amount: obF });
         if (obs.length) {
-          await supabase.from('opening_balances').insert(obs);
+          await sb.from('opening_balances').insert(obs);
         }
 
         // 4. Rate history
-        await supabase.from('tuition_rate_history').insert({
+        await sb.from('tuition_rate_history').insert({
           member_id: member.id,
           rate,
           effective_from: join.slice(0, 8) + '01'
@@ -361,7 +361,7 @@
       const m = allMembers.find(x => x.id === id);
       if (!m) return;
 
-      const { data: fins } = await supabase.rpc('get_member_financials', { p_member_id: id });
+      const { data: fins } = await sb.rpc('get_member_financials', { p_member_id: id });
 
       const modal = document.createElement('div');
       modal.className = 'modal-overlay';
@@ -425,7 +425,7 @@
       const from = document.getElementById('rate-from').value;
       if (!from) { showToast('Effective month തിരഞ്ഞെടുക്കുക', 'error'); return; }
       const effective = from + '-01';
-      const { error } = await supabase.rpc('change_tuition_rate', {
+      const { error } = await sb.rpc('change_tuition_rate', {
         p_member_id: memberId,
         p_new_rate: rate,
         p_effective_from: effective
@@ -441,7 +441,7 @@
         food: Number(document.getElementById('ob-f').value) || 0
       };
       for (const [fund, amount] of Object.entries(vals)) {
-        await supabase.from('opening_balances').upsert({
+        await sb.from('opening_balances').upsert({
           member_id: memberId,
           fund,
           amount
@@ -452,7 +452,7 @@
     }
 
     async function toggleActive(id, active) {
-      await supabase.from('members').update({ is_active: active }).eq('id', id);
+      await sb.from('members').update({ is_active: active }).eq('id', id);
       showToast(active ? 'Activated' : 'Deactivated');
       closeModal();
       await loadMembers();
@@ -463,7 +463,7 @@
     async function renderPayments(app) {
       app.innerHTML = `<div class="spinner"></div>`;
 
-      const { data: payments, error } = await supabase
+      const { data: payments, error } = await sb
         .from('payments')
         .select(`
           id, payment_number, total_amount, transaction_id, payment_date, status, notes, created_at,
@@ -524,7 +524,7 @@
 
     async function confirmPay(id) {
       const txn = document.getElementById(`txn-${id}`)?.value?.trim() || null;
-      const { error } = await supabase.rpc('confirm_payment', {
+      const { error } = await sb.rpc('confirm_payment', {
         p_payment_id: id,
         p_transaction_id: txn
       });
@@ -537,7 +537,7 @@
 
     async function cancelPay(id) {
       if (!confirm('Cancel this payment?')) return;
-      const { error } = await supabase.rpc('cancel_payment', {
+      const { error } = await sb.rpc('cancel_payment', {
         p_payment_id: id,
         p_reason: 'Cancelled by admin'
       });
@@ -582,21 +582,21 @@
 
     async function genTuition() {
       const m = document.getElementById('due-month').value + '-01';
-      const { data, error } = await supabase.rpc('generate_tuition_dues', { p_month: m });
+      const { data, error } = await sb.rpc('generate_tuition_dues', { p_month: m });
       if (error) showToast(error.message, 'error');
       else showToast(`Generated ${data} tuition dues`);
     }
 
     async function genFood() {
       const m = document.getElementById('food-start').value + '-01';
-      const { data, error } = await supabase.rpc('generate_food_dues', { p_period_start: m });
+      const { data, error } = await sb.rpc('generate_food_dues', { p_period_start: m });
       if (error) showToast(error.message, 'error');
       else showToast(`Generated ${data} food dues`);
     }
 
     async function genRamadan() {
       const y = Number(document.getElementById('ram-year').value);
-      const { data, error } = await supabase.rpc('ensure_ramadan_dues', { p_year: y });
+      const { data, error } = await sb.rpc('ensure_ramadan_dues', { p_year: y });
       if (error) showToast(error.message, 'error');
       else showToast(`Ensured ${data} ramadan dues`);
     }
@@ -705,7 +705,7 @@
           const email = `${r.uid.toLowerCase()}@qis.local`;
           let authUserId = null;
           try {
-            const { data: authData } = await supabase.auth.signUp({
+            const { data: authData } = await sb.auth.signUp({
               email,
               password: r.mobile,
               options: { data: { full_name: r.full_name } }
@@ -713,7 +713,7 @@
             authUserId = authData?.user?.id || null;
           } catch (e) { /* ignore auth errors for bulk */ }
 
-          const { data: member, error } = await supabase.from('members').insert({
+          const { data: member, error } = await sb.from('members').insert({
             uid: r.uid,
             full_name: r.full_name,
             house_name: r.house_name,
@@ -731,9 +731,9 @@
           if (r.opening_tuition) obs.push({ member_id: member.id, fund: 'tuition', amount: r.opening_tuition });
           if (r.opening_ramadan) obs.push({ member_id: member.id, fund: 'ramadan', amount: r.opening_ramadan });
           if (r.opening_food) obs.push({ member_id: member.id, fund: 'food', amount: r.opening_food });
-          if (obs.length) await supabase.from('opening_balances').insert(obs);
+          if (obs.length) await sb.from('opening_balances').insert(obs);
 
-          await supabase.from('tuition_rate_history').insert({
+          await sb.from('tuition_rate_history').insert({
             member_id: member.id,
             rate: r.tuition_rate,
             effective_from: r.joining_date.slice(0, 8) + '01'
@@ -815,7 +815,7 @@
         { key: 'ramadan_min', value: JSON.stringify(Number(document.getElementById('s-ram').value)) }
       ];
       for (const u of updates) {
-        await supabase.from('settings').upsert(u);
+        await sb.from('settings').upsert(u);
       }
       await loadSettings();
       showToast('Settings saved');
@@ -826,7 +826,7 @@
       'ABCDEFGH'.split('').forEach(g => {
         sch[g] = Number(document.getElementById(`rem-${g}`).value) || 1;
       });
-      await supabase.from('settings').upsert({
+      await sb.from('settings').upsert({
         key: 'reminder_schedule',
         value: sch
       });
@@ -846,7 +846,7 @@
       const members = allMembers.filter(m => m.is_active && groups.includes(m.group_code));
       const lines = [];
       for (const m of members) {
-        const { data: fins } = await supabase.rpc('get_member_financials', { p_member_id: m.id });
+        const { data: fins } = await sb.rpc('get_member_financials', { p_member_id: m.id });
         const bal = (fins || []).reduce((s, f) => s + Number(f.balance || 0), 0);
         if (bal > 0) {
           lines.push(`${m.full_name} (${m.uid}) – Balance: ₹${bal} – WhatsApp: ${m.mobile}`);
