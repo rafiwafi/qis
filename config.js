@@ -3,11 +3,11 @@
 // ============================================================
 // Replace with your actual values if different
 
-const SUPABASE_URL = 'https://petwshamucezcifbgmpz.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_4DFTRqghQBCD0R4VK4Wehw_jxWWuMd6';
+const SUPABASE_URL = 'https://yciaifvzyoozmirtezgm.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_CsvcSt4O9WYDVh8DC5Sdlg_BKjSEKbw';
 
-// Initialize Supabase client
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Library global is also named "supabase" — use different variable name to avoid conflict
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // Organization defaults
 const ORG = {
