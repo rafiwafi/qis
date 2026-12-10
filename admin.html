@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0D5C3D" />
+  <title>QIS – Admin Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1>QIS <span class="logo-gold">Admin</span></h1>
+    <div class="header-actions">
+      <button class="btn btn-sm btn-outline" style="border-color:#fff;color:#fff;padding:5px 10px" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Navigation Tabs -->
+    <div class="tabs mb-2" style="flex-wrap:wrap">
+      <button class="tab active" data-page="dashboard" onclick="nav('dashboard')">Dashboard</button>
+      <button class="tab" data-page="members" onclick="nav('members')">Members</button>
+      <button class="tab" data-page="payments" onclick="nav('payments')">Payments</button>
+      <button class="tab" data-page="dues" onclick="nav('dues')">Dues</button>
+      <button class="tab" data-page="import" onclick="nav('import')">Import</button>
+      <button class="tab" data-page="settings" onclick="nav('settings')">Settings</button>
+    </div>
+
+    <div id="app"><div class="spinner"></div></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    let allMembers = [];
+    let settings = {};
+
+    async function init() {
+      const auth = await requireAuth('admin');
+      if (!auth) return;
+      await loadSettings();
+      await loadMembers();
+      nav('dashboard');
+    }
+
+    async function loadSettings() {
+      const { data } = await supabase.from('settings').select('key, value');
+      (data || []).forEach(s => { settings[s.key] = typeof s.value === 'string' ? JSON.parse(s.value) : s.value; });
+    }
+
+    async function loadMembers() {
+      const { data, error } = await supabase
+        .from('members')
+        .select('*')
+        .order('group_code')
+        .order('uid');
+      if (error) console.error(error);
+      allMembers = data || [];
+    }
+
+    function nav(page) {
+      document.querySelectorAll('.tabs .tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.page === page);
+      });
+      const app = document.getElementById('app');
+      if (page === 'dashboard') renderDashboard(app);
+      else if (page === 'members') renderMembers(app);
+      else if (page === 'payments') renderPayments(app);
+      else if (page === 'dues') renderDues(app);
+      else if (page === 'import') renderImport(app);
+      else if (page === 'settings') renderSettings(app);
+    }
+
+    // ===================== DASHBOARD =====================
+    async function renderDashboard(app) {
+      app.innerHTML = `<div class="spinner"></div>`;
+
+      const totalMembers = allMembers.filter(m => m.is_active).length;
+      const groupCounts = {};
+      'ABCDEFGH'.split('').forEach(g => {
+        groupCounts[g] = allMembers.filter(m => m.group_code === g && m.is_active).length;
+      });
+
+      // Pending payments count
+      const { count: pendingCount } = await supabase
+        .from('payments')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending');
+
+      // Confirmed this month
+      const monthStart = new Date();
+      monthStart.setDate(1);
+      const { data: monthPays } = await supabase
+        .from('payments')
+        .select('total_amount')
+        .eq('status', 'confirmed')
+        .gte('payment_date', monthStart.toISOString().slice(0, 10));
+
+      const monthTotal = (monthPays || []).reduce((s, p) => s + Number(p.total_amount), 0);
+
+      app.innerHTML = `
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="value">${totalMembers}</div>
+            <div class="label">Active Members</div>
+          </div>
+          <div class="stat-card gold">
+            <div class="value">${pendingCount || 0}</div>
+            <div class="label">Pending Payments</div>
+          </div>
+          <div class="stat-card">
+            <div class="value">${formatCurrency(monthTotal)}</div>
+            <div class="label">This Month Received</div>
+          </div>
+          <div class="stat-card">
+            <div class="value">${Object.values(groupCounts).filter(c => c > 0).length}</div>
+            <div class="label">Active Groups</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Group-wise Members</div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Group</th><th>Count</th></tr></thead>
+              <tbody>
+                ${Object.entries(groupCounts).map(([g, c]) => `
+                  <tr><td>Group ${g}</td><td>${c}</td></tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Quick Actions</div>
+          <div class="flex gap-1" style="flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="nav('members')">+ Add Member</button>
+            <button class="btn btn-gold" onclick="nav('payments')">Review Payments</button>
+            <button class="btn btn-outline" onclick="nav('dues')">Generate Dues</button>
+            <button class="btn btn-outline" onclick="nav('import')">Excel Import</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ===================== MEMBERS =====================
+    function renderMembers(app) {
+      app.innerHTML = `
+        <div class="card">
+          <div class="flex-between mb-2">
+            <div class="card-title" style="margin:0">Members (${allMembers.length})</div>
+            <button class="btn btn-primary btn-sm" onclick="showAddMemberModal()">+ Add</button>
+          </div>
+          <div class="form-group">
+            <input type="text" id="member-search" class="form-control" placeholder="Search UID / Name / Mobile..." oninput="filterMembers()" />
+          </div>
+          <div id="members-list"></div>
+        </div>
+      `;
+      renderMembersList(allMembers);
+    }
+
+    function filterMembers() {
+      const q = (document.getElementById('member-search')?.value || '').toLowerCase();
+      const filtered = allMembers.filter(m =>
+        m.uid.toLowerCase().includes(q) ||
+        m.full_name.toLowerCase().includes(q) ||
+        (m.mobile || '').includes(q) ||
+        (m.house_name || '').toLowerCase().includes(q)
+      );
+      renderMembersList(filtered);
+    }
+
+    function renderMembersList(list) {
+      const el = document.getElementById('members-list');
+      if (!el) return;
+      if (!list.length) {
+        el.innerHTML = `<p class="text-muted text-center">No members found</p>`;
+        return;
+      }
+      el.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>UID</th>
+                <th>Name</th>
+                <th>Group</th>
+                <th>Rate</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map(m => `
+                <tr>
+                  <td><strong>${m.uid}</strong></td>
+                  <td>${m.full_name}<br><small class="text-muted">${m.mobile}</small></td>
+                  <td>${m.group_code}</td>
+                  <td>${formatCurrency(m.tuition_rate)}</td>
+                  <td>${m.is_active ? '<span class="badge badge-confirmed">Active</span>' : '<span class="badge badge-cancelled">Inactive</span>'}</td>
+                  <td>
+                    <button class="btn btn-sm btn-outline" onclick="viewMember('${m.id}')">View</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function showAddMemberModal() {
+      const modal = document.createElement('div');
+      modal.className = 'modal-overlay';
+      modal.id = 'member-modal';
+      modal.innerHTML = `
+        <div class="modal">
+          <div class="modal-header">
+            <h3>പുതിയ അംഗം ചേർക്കുക</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+          </div>
+          <div class="form-group">
+            <label>UID * (ഉദാ: A001)</label>
+            <input id="m-uid" class="form-control" style="text-transform:uppercase" required />
+          </div>
+          <div class="form-group">
+            <label>Full Name *</label>
+            <input id="m-name" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>House Name</label>
+            <input id="m-house" class="form-control" />
+          </div>
+          <div class="form-group">
+            <label>Group *</label>
+            <select id="m-group" class="form-control">
+              ${'ABCDEFGH'.split('').map(g => `<option value="${g}">${g}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>WhatsApp Mobile *</label>
+            <input id="m-mobile" class="form-control" type="tel" maxlength="10" required />
+          </div>
+          <div class="form-group">
+            <label>Joining Date *</label>
+            <input id="m-join" type="date" class="form-control" value="${new Date().toISOString().slice(0,10)}" />
+          </div>
+          <div class="form-group">
+            <label>Tuition Rate (₹/month) *</label>
+            <input id="m-rate" type="number" class="form-control" value="100" min="0" />
+          </div>
+          <div class="form-group">
+            <label>Opening – Tuition</label>
+            <input id="m-ob-t" type="number" class="form-control" value="0" />
+          </div>
+          <div class="form-group">
+            <label>Opening – Ramadan</label>
+            <input id="m-ob-r" type="number" class="form-control" value="0" />
+          </div>
+          <div class="form-group">
+            <label>Opening – Food</label>
+            <input id="m-ob-f" type="number" class="form-control" value="0" />
+          </div>
+          <button class="btn btn-primary btn-block" onclick="saveNewMember()">Save Member + Create Login</button>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    function closeModal() {
+      document.getElementById('member-modal')?.remove();
+      document.getElementById('view-modal')?.remove();
+    }
+
+    async function saveNewMember() {
+      const uid = document.getElementById('m-uid').value.trim().toUpperCase();
+      const name = document.getElementById('m-name').value.trim();
+      const house = document.getElementById('m-house').value.trim();
+      const group = document.getElementById('m-group').value;
+      const mobile = document.getElementById('m-mobile').value.trim();
+      const join = document.getElementById('m-join').value;
+      const rate = Number(document.getElementById('m-rate').value) || 100;
+      const obT = Number(document.getElementById('m-ob-t').value) || 0;
+      const obR = Number(document.getElementById('m-ob-r').value) || 0;
+      const obF = Number(document.getElementById('m-ob-f').value) || 0;
+
+      if (!uid || !name || !mobile) {
+        showToast('UID, Name, Mobile നിർബന്ധമാണ്', 'error');
+        return;
+      }
+
+      try {
+        // 1. Create auth user (email = uid@qis.local, password = mobile)
+        const email = `${uid.toLowerCase()}@qis.local`;
+        const { data: authData, error: authErr } = await supabase.auth.signUp({
+          email,
+          password: mobile,
+          options: { data: { full_name: name } }
+        });
+        // Note: if email confirmation is enabled, user may need confirm. 
+        // For production, disable email confirmation in Supabase Auth settings.
+
+        if (authErr && !authErr.message.includes('already')) {
+          // Try admin create via service role is not available from client.
+          // Fallback: just create member without auth link, admin can link later.
+          console.warn('Auth create warning:', authErr.message);
+        }
+
+        const authUserId = authData?.user?.id || null;
+
+        // 2. Insert member
+        const { data: member, error: mErr } = await supabase
+          .from('members')
+          .insert({
+            uid,
+            full_name: name,
+            house_name: house || null,
+            group_code: group,
+            mobile,
+            joining_date: join,
+            tuition_rate: rate,
+            auth_user_id: authUserId,
+            is_active: true
+          })
+          .select()
+          .single();
+
+        if (mErr) throw mErr;
+
+        // 3. Opening balances
+        const obs = [];
+        if (obT) obs.push({ member_id: member.id, fund: 'tuition', amount: obT });
+        if (obR) obs.push({ member_id: member.id, fund: 'ramadan', amount: obR });
+        if (obF) obs.push({ member_id: member.id, fund: 'food', amount: obF });
+        if (obs.length) {
+          await supabase.from('opening_balances').insert(obs);
+        }
+
+        // 4. Rate history
+        await supabase.from('tuition_rate_history').insert({
+          member_id: member.id,
+          rate,
+          effective_from: join.slice(0, 8) + '01'
+        });
+
+        showToast('Member added successfully');
+        closeModal();
+        await loadMembers();
+        renderMembers(document.getElementById('app'));
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'Error', 'error');
+      }
+    }
+
+    async function viewMember(id) {
+      const m = allMembers.find(x => x.id === id);
+      if (!m) return;
+
+      const { data: fins } = await supabase.rpc('get_member_financials', { p_member_id: id });
+
+      const modal = document.createElement('div');
+      modal.className = 'modal-overlay';
+      modal.id = 'view-modal';
+      modal.innerHTML = `
+        <div class="modal">
+          <div class="modal-header">
+            <h3>${m.uid} – ${m.full_name}</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+          </div>
+          <p class="text-muted mb-2">${m.house_name || ''} • Group ${m.group_code} • ${m.mobile}</p>
+          
+          <div class="table-wrap mb-2">
+            <table>
+              <thead>
+                <tr><th>Fund</th><th>Opening</th><th>Due</th><th>Paid</th><th>Balance</th></tr>
+              </thead>
+              <tbody>
+                ${(fins || []).map(f => `
+                  <tr>
+                    <td>${FUND_LABELS[f.fund]}</td>
+                    <td>${formatCurrency(f.opening_balance)}</td>
+                    <td>${formatCurrency(f.total_due)}</td>
+                    <td>${formatCurrency(f.total_paid)}</td>
+                    <td><strong>${formatCurrency(f.balance)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="form-group">
+            <label>Change Tuition Rate</label>
+            <div class="flex gap-1">
+              <input type="number" id="new-rate" class="form-control" value="${m.tuition_rate}" style="flex:1" />
+              <input type="month" id="rate-from" class="form-control" style="flex:1" />
+            </div>
+            <button class="btn btn-outline btn-sm mt-1" onclick="changeRate('${m.id}')">Update Rate</button>
+          </div>
+
+          <div class="form-group">
+            <label>Opening Balances</label>
+            <div class="flex gap-1" style="flex-wrap:wrap">
+              <input type="number" id="ob-t" class="form-control" placeholder="Tuition" style="flex:1;min-width:80px" />
+              <input type="number" id="ob-r" class="form-control" placeholder="Ramadan" style="flex:1;min-width:80px" />
+              <input type="number" id="ob-f" class="form-control" placeholder="Food" style="flex:1;min-width:80px" />
+            </div>
+            <button class="btn btn-outline btn-sm mt-1" onclick="updateOpening('${m.id}')">Save Opening</button>
+          </div>
+
+          <button class="btn btn-danger btn-sm" onclick="toggleActive('${m.id}', ${!m.is_active})">
+            ${m.is_active ? 'Deactivate' : 'Activate'}
+          </button>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    async function changeRate(memberId) {
+      const rate = Number(document.getElementById('new-rate').value);
+      const from = document.getElementById('rate-from').value;
+      if (!from) { showToast('Effective month തിരഞ്ഞെടുക്കുക', 'error'); return; }
+      const effective = from + '-01';
+      const { error } = await supabase.rpc('change_tuition_rate', {
+        p_member_id: memberId,
+        p_new_rate: rate,
+        p_effective_from: effective
+      });
+      if (error) showToast(error.message, 'error');
+      else { showToast('Rate updated'); closeModal(); await loadMembers(); }
+    }
+
+    async function updateOpening(memberId) {
+      const vals = {
+        tuition: Number(document.getElementById('ob-t').value) || 0,
+        ramadan: Number(document.getElementById('ob-r').value) || 0,
+        food: Number(document.getElementById('ob-f').value) || 0
+      };
+      for (const [fund, amount] of Object.entries(vals)) {
+        await supabase.from('opening_balances').upsert({
+          member_id: memberId,
+          fund,
+          amount
+        }, { onConflict: 'member_id,fund' });
+      }
+      showToast('Opening balances saved');
+      closeModal();
+    }
+
+    async function toggleActive(id, active) {
+      await supabase.from('members').update({ is_active: active }).eq('id', id);
+      showToast(active ? 'Activated' : 'Deactivated');
+      closeModal();
+      await loadMembers();
+      renderMembers(document.getElementById('app'));
+    }
+
+    // ===================== PAYMENTS =====================
+    async function renderPayments(app) {
+      app.innerHTML = `<div class="spinner"></div>`;
+
+      const { data: payments, error } = await supabase
+        .from('payments')
+        .select(`
+          id, payment_number, total_amount, transaction_id, payment_date, status, notes, created_at,
+          members (uid, full_name, mobile),
+          payment_allocations (fund, amount)
+        `)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (error) {
+        app.innerHTML = `<div class="alert alert-error">${error.message}</div>`;
+        return;
+      }
+
+      const pending = (payments || []).filter(p => p.status === 'pending');
+      const others = (payments || []).filter(p => p.status !== 'pending');
+
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">Pending Payments (${pending.length})</div>
+          ${pending.length === 0 ? '<p class="text-muted">No pending payments</p>' : pending.map(p => paymentCard(p, true)).join('')}
+        </div>
+        <div class="card">
+          <div class="card-title">Recent Payments</div>
+          ${others.slice(0, 30).map(p => paymentCard(p, false)).join('') || '<p class="text-muted">None</p>'}
+        </div>
+      `;
+    }
+
+    function paymentCard(p, canConfirm) {
+      const m = p.members || {};
+      return `
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:white">
+          <div class="flex-between mb-1">
+            <div>
+              <strong>${p.payment_number}</strong>
+              <span class="badge badge-${p.status}" style="margin-left:6px">${p.status}</span>
+            </div>
+            <strong class="text-green">${formatCurrency(p.total_amount)}</strong>
+          </div>
+          <div style="font-size:0.85rem">
+            ${m.uid || ''} – ${m.full_name || ''} • ${formatDate(p.payment_date)}
+          </div>
+          ${p.transaction_id ? `<div style="font-size:0.8rem;margin-top:2px">Txn: ${p.transaction_id}</div>` : ''}
+          <div style="font-size:0.8rem;margin-top:4px;color:var(--text-muted)">
+            ${(p.payment_allocations || []).map(a => `${FUND_LABELS[a.fund]}: ${formatCurrency(a.amount)}`).join(' • ')}
+          </div>
+          ${canConfirm ? `
+            <div class="flex gap-1 mt-2" style="flex-wrap:wrap">
+              <input type="text" id="txn-${p.id}" class="form-control" placeholder="Transaction ID" style="flex:1;min-width:120px" value="${p.transaction_id || ''}" />
+              <button class="btn btn-primary btn-sm" onclick="confirmPay('${p.id}')">Confirm</button>
+              <button class="btn btn-danger btn-sm" onclick="cancelPay('${p.id}')">Cancel</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    async function confirmPay(id) {
+      const txn = document.getElementById(`txn-${id}`)?.value?.trim() || null;
+      const { error } = await supabase.rpc('confirm_payment', {
+        p_payment_id: id,
+        p_transaction_id: txn
+      });
+      if (error) showToast(error.message, 'error');
+      else {
+        showToast('Payment confirmed');
+        renderPayments(document.getElementById('app'));
+      }
+    }
+
+    async function cancelPay(id) {
+      if (!confirm('Cancel this payment?')) return;
+      const { error } = await supabase.rpc('cancel_payment', {
+        p_payment_id: id,
+        p_reason: 'Cancelled by admin'
+      });
+      if (error) showToast(error.message, 'error');
+      else {
+        showToast('Payment cancelled');
+        renderPayments(document.getElementById('app'));
+      }
+    }
+
+    // ===================== DUES =====================
+    function renderDues(app) {
+      const now = new Date();
+      const monthVal = now.toISOString().slice(0, 7);
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">Generate Monthly Tuition Dues</div>
+          <div class="form-group">
+            <label>Month</label>
+            <input type="month" id="due-month" class="form-control" value="${monthVal}" />
+          </div>
+          <button class="btn btn-primary" onclick="genTuition()">Generate Tuition Dues</button>
+        </div>
+        <div class="card">
+          <div class="card-title">Generate Food Expense (6-month)</div>
+          <div class="form-group">
+            <label>Period Start (first month of the block)</label>
+            <input type="month" id="food-start" class="form-control" value="${monthVal}" />
+          </div>
+          <button class="btn btn-gold" onclick="genFood()">Generate Food Dues</button>
+        </div>
+        <div class="card">
+          <div class="card-title">Ramadan Collection</div>
+          <div class="form-group">
+            <label>Year</label>
+            <input type="number" id="ram-year" class="form-control" value="${now.getFullYear()}" />
+          </div>
+          <button class="btn btn-outline" onclick="genRamadan()">Ensure Ramadan Dues</button>
+        </div>
+      `;
+    }
+
+    async function genTuition() {
+      const m = document.getElementById('due-month').value + '-01';
+      const { data, error } = await supabase.rpc('generate_tuition_dues', { p_month: m });
+      if (error) showToast(error.message, 'error');
+      else showToast(`Generated ${data} tuition dues`);
+    }
+
+    async function genFood() {
+      const m = document.getElementById('food-start').value + '-01';
+      const { data, error } = await supabase.rpc('generate_food_dues', { p_period_start: m });
+      if (error) showToast(error.message, 'error');
+      else showToast(`Generated ${data} food dues`);
+    }
+
+    async function genRamadan() {
+      const y = Number(document.getElementById('ram-year').value);
+      const { data, error } = await supabase.rpc('ensure_ramadan_dues', { p_year: y });
+      if (error) showToast(error.message, 'error');
+      else showToast(`Ensured ${data} ramadan dues`);
+    }
+
+    // ===================== EXCEL IMPORT =====================
+    function renderImport(app) {
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">Excel Import – Members</div>
+          <p class="text-muted mb-2" style="font-size:0.85rem">
+            Required columns: <code>uid, full_name, group_code, mobile, joining_date, tuition_rate</code><br>
+            Optional: <code>house_name, opening_tuition, opening_ramadan, opening_food</code>
+          </p>
+          <input type="file" id="excel-file" accept=".xlsx,.xls,.csv" class="form-control mb-2" />
+          <button class="btn btn-primary" onclick="previewExcel()">Preview & Validate</button>
+          <div id="import-preview" class="mt-2"></div>
+        </div>
+      `;
+    }
+
+    function previewExcel() {
+      const file = document.getElementById('excel-file').files[0];
+      if (!file) { showToast('File select ചെയ്യുക', 'error'); return; }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const wb = XLSX.read(e.target.result, { type: 'binary' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+        const errors = [];
+        const valid = [];
+        const seenUid = new Set();
+
+        rows.forEach((r, i) => {
+          const uid = String(r.uid || r.UID || '').trim().toUpperCase();
+          const name = String(r.full_name || r.name || r.Name || '').trim();
+          const group = String(r.group_code || r.group || r.Group || '').trim().toUpperCase();
+          const mobile = String(r.mobile || r.Mobile || r.whatsapp || '').trim().replace(/\D/g, '').slice(-10);
+          const join = r.joining_date || r.join_date || r.Joining || new Date().toISOString().slice(0, 10);
+          const rate = Number(r.tuition_rate || r.rate || 100) || 100;
+
+          if (!uid) { errors.push(`Row ${i+2}: UID missing`); return; }
+          if (seenUid.has(uid)) { errors.push(`Row ${i+2}: Duplicate UID ${uid}`); return; }
+          if (!name) { errors.push(`Row ${i+2}: Name missing`); return; }
+          if (!'ABCDEFGH'.includes(group)) { errors.push(`Row ${i+2}: Invalid group ${group}`); return; }
+          if (mobile.length !== 10) { errors.push(`Row ${i+2}: Invalid mobile`); return; }
+
+          seenUid.add(uid);
+          valid.push({
+            uid, full_name: name,
+            house_name: String(r.house_name || r.house || '').trim() || null,
+            group_code: group,
+            mobile,
+            joining_date: typeof join === 'number' ? excelDate(join) : String(join).slice(0, 10),
+            tuition_rate: rate,
+            opening_tuition: Number(r.opening_tuition || 0) || 0,
+            opening_ramadan: Number(r.opening_ramadan || 0) || 0,
+            opening_food: Number(r.opening_food || 0) || 0
+          });
+        });
+
+        // Check existing UIDs
+        const existingUids = new Set(allMembers.map(m => m.uid));
+        valid.forEach(v => {
+          if (existingUids.has(v.uid)) errors.push(`UID already exists: ${v.uid}`);
+        });
+
+        const preview = document.getElementById('import-preview');
+        preview.innerHTML = `
+          ${errors.length ? `<div class="alert alert-error"><strong>${errors.length} errors:</strong><br>${errors.slice(0, 15).join('<br>')}${errors.length > 15 ? '<br>...' : ''}</div>` : ''}
+          <div class="alert alert-info">${valid.length} valid rows ready to import</div>
+          ${valid.length && errors.filter(e => e.includes('already exists')).length === 0 ? `
+            <button class="btn btn-gold" onclick='doImport(${JSON.stringify(valid)})'>Import ${valid.length} Members</button>
+          ` : ''}
+          <div class="table-wrap mt-2">
+            <table>
+              <thead><tr><th>UID</th><th>Name</th><th>Group</th><th>Mobile</th><th>Rate</th></tr></thead>
+              <tbody>
+                ${valid.slice(0, 20).map(v => `
+                  <tr>
+                    <td>${v.uid}</td>
+                    <td>${v.full_name}</td>
+                    <td>${v.group_code}</td>
+                    <td>${v.mobile}</td>
+                    <td>${v.tuition_rate}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+      reader.readAsBinaryString(file);
+    }
+
+    function excelDate(serial) {
+      const utc = (serial - 25569) * 86400 * 1000;
+      return new Date(utc).toISOString().slice(0, 10);
+    }
+
+    async function doImport(rows) {
+      let ok = 0, fail = 0;
+      for (const r of rows) {
+        try {
+          const email = `${r.uid.toLowerCase()}@qis.local`;
+          let authUserId = null;
+          try {
+            const { data: authData } = await supabase.auth.signUp({
+              email,
+              password: r.mobile,
+              options: { data: { full_name: r.full_name } }
+            });
+            authUserId = authData?.user?.id || null;
+          } catch (e) { /* ignore auth errors for bulk */ }
+
+          const { data: member, error } = await supabase.from('members').insert({
+            uid: r.uid,
+            full_name: r.full_name,
+            house_name: r.house_name,
+            group_code: r.group_code,
+            mobile: r.mobile,
+            joining_date: r.joining_date,
+            tuition_rate: r.tuition_rate,
+            auth_user_id: authUserId,
+            is_active: true
+          }).select().single();
+
+          if (error) throw error;
+
+          const obs = [];
+          if (r.opening_tuition) obs.push({ member_id: member.id, fund: 'tuition', amount: r.opening_tuition });
+          if (r.opening_ramadan) obs.push({ member_id: member.id, fund: 'ramadan', amount: r.opening_ramadan });
+          if (r.opening_food) obs.push({ member_id: member.id, fund: 'food', amount: r.opening_food });
+          if (obs.length) await supabase.from('opening_balances').insert(obs);
+
+          await supabase.from('tuition_rate_history').insert({
+            member_id: member.id,
+            rate: r.tuition_rate,
+            effective_from: r.joining_date.slice(0, 8) + '01'
+          });
+
+          ok++;
+        } catch (e) {
+          console.error(r.uid, e);
+          fail++;
+        }
+      }
+      showToast(`Imported: ${ok}, Failed: ${fail}`);
+      await loadMembers();
+      nav('members');
+    }
+
+    // ===================== SETTINGS =====================
+    function renderSettings(app) {
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">Organization & Payment</div>
+          <div class="form-group">
+            <label>Organization Name</label>
+            <input id="s-org" class="form-control" value="${settings.org_name || 'QIS Management'}" />
+          </div>
+          <div class="form-group">
+            <label>UPI ID</label>
+            <input id="s-upi" class="form-control" value="${settings.upi_id || ''}" />
+          </div>
+          <div class="form-group">
+            <label>QR Code Image URL (public)</label>
+            <input id="s-qr" class="form-control" value="${settings.qr_code_url || ''}" placeholder="https://...supabase.co/storage/.../qr.png" />
+          </div>
+          <div class="form-group">
+            <label>Admin WhatsApp</label>
+            <input id="s-wa" class="form-control" value="${settings.whatsapp_admin || '9048020243'}" />
+          </div>
+          <div class="form-group">
+            <label>Food Amount (₹)</label>
+            <input id="s-food" type="number" class="form-control" value="${settings.food_amount || 500}" />
+          </div>
+          <div class="form-group">
+            <label>Ramadan Minimum (₹)</label>
+            <input id="s-ram" type="number" class="form-control" value="${settings.ramadan_min || 200}" />
+          </div>
+          <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">WhatsApp Reminder Schedule (Day of month)</div>
+          <p class="text-muted mb-2" style="font-size:0.85rem">ഓരോ ഗ്രൂപ്പിനും ഏത് തീയതിയിൽ reminder അയയ്ക്കണം</p>
+          <div class="stats-grid" id="reminder-grid">
+            ${'ABCDEFGH'.split('').map(g => `
+              <div class="stat-card">
+                <div class="label">Group ${g}</div>
+                <input type="number" min="1" max="28" class="form-control mt-1" id="rem-${g}"
+                  value="${(settings.reminder_schedule || {})[g] || (g.charCodeAt(0)-64)}" style="text-align:center" />
+              </div>
+            `).join('')}
+          </div>
+          <button class="btn btn-outline mt-2" onclick="saveReminderSchedule()">Save Schedule</button>
+          <button class="btn btn-gold mt-2" onclick="exportReminderList()">Export Today's Reminder List</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Export Data</div>
+          <button class="btn btn-outline" onclick="exportMembersCSV()">Export Members CSV</button>
+        </div>
+      `;
+    }
+
+    async function saveSettings() {
+      const updates = [
+        { key: 'org_name', value: JSON.stringify(document.getElementById('s-org').value) },
+        { key: 'upi_id', value: JSON.stringify(document.getElementById('s-upi').value) },
+        { key: 'qr_code_url', value: JSON.stringify(document.getElementById('s-qr').value) },
+        { key: 'whatsapp_admin', value: JSON.stringify(document.getElementById('s-wa').value) },
+        { key: 'food_amount', value: JSON.stringify(Number(document.getElementById('s-food').value)) },
+        { key: 'ramadan_min', value: JSON.stringify(Number(document.getElementById('s-ram').value)) }
+      ];
+      for (const u of updates) {
+        await supabase.from('settings').upsert(u);
+      }
+      await loadSettings();
+      showToast('Settings saved');
+    }
+
+    async function saveReminderSchedule() {
+      const sch = {};
+      'ABCDEFGH'.split('').forEach(g => {
+        sch[g] = Number(document.getElementById(`rem-${g}`).value) || 1;
+      });
+      await supabase.from('settings').upsert({
+        key: 'reminder_schedule',
+        value: sch
+      });
+      settings.reminder_schedule = sch;
+      showToast('Reminder schedule saved');
+    }
+
+    async function exportReminderList() {
+      const today = new Date().getDate();
+      const sch = settings.reminder_schedule || {};
+      const groups = Object.entries(sch).filter(([g, d]) => Number(d) === today).map(([g]) => g);
+      if (!groups.length) {
+        showToast('ഇന്ന് reminder schedule ചെയ്ത ഗ്രൂപ്പുകളൊന്നുമില്ല', 'warning');
+        return;
+      }
+
+      const members = allMembers.filter(m => m.is_active && groups.includes(m.group_code));
+      const lines = [];
+      for (const m of members) {
+        const { data: fins } = await supabase.rpc('get_member_financials', { p_member_id: m.id });
+        const bal = (fins || []).reduce((s, f) => s + Number(f.balance || 0), 0);
+        if (bal > 0) {
+          lines.push(`${m.full_name} (${m.uid}) – Balance: ₹${bal} – WhatsApp: ${m.mobile}`);
+        }
+      }
+
+      if (!lines.length) {
+        showToast('ബാലൻസ് ഉള്ള അംഗങ്ങളൊന്നുമില്ല', 'info');
+        return;
+      }
+
+      const text = `QIS Payment Reminder – ${new Date().toLocaleDateString('en-IN')}\n\n` + lines.join('\n');
+      const blob = new Blob([text], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `reminder-${today}.txt`;
+      a.click();
+      showToast(`${lines.length} members exported`);
+    }
+
+    function exportMembersCSV() {
+      const headers = ['uid','full_name','house_name','group_code','mobile','joining_date','tuition_rate','is_active'];
+      const rows = allMembers.map(m => headers.map(h => m[h] ?? '').join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qis-members.csv';
+      a.click();
+    }
+
+    init();
+  </script>
+</body>
+</html>

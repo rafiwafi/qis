@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0D5C3D" />
+  <title>QIS – Member Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="has-bottom-nav">
+  <header class="app-header">
+    <h1>QIS <span class="logo-gold">Member</span></h1>
+    <div class="header-actions">
+      <span id="member-name" style="font-size:0.85rem;opacity:0.9"></span>
+      <button class="btn btn-sm btn-outline" style="border-color:#fff;color:#fff;padding:5px 10px" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container" id="app">
+    <div class="spinner" id="loading"></div>
+  </div>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav">
+    <a href="#" class="active" data-page="home" onclick="showPage('home')">
+      <span class="icon">🏠</span> Home
+    </a>
+    <a href="#" data-page="pay" onclick="showPage('pay')">
+      <span class="icon">💳</span> Pay
+    </a>
+    <a href="#" data-page="history" onclick="showPage('history')">
+      <span class="icon">📋</span> History
+    </a>
+    <a href="#" data-page="profile" onclick="showPage('profile')">
+      <span class="icon">👤</span> Profile
+    </a>
+  </nav>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    let currentMember = null;
+    let financials = [];
+    let settings = {};
+    let payAmounts = { tuition: 0, ramadan: 0, food: 0 };
+
+    async function init() {
+      const auth = await requireAuth('member');
+      if (!auth) return;
+
+      // Load member linked to this auth user
+      const { data: member, error } = await supabase
+        .from('members')
+        .select('*')
+        .eq('auth_user_id', auth.user.id)
+        .single();
+
+      if (error || !member) {
+        document.getElementById('app').innerHTML = `
+          <div class="alert alert-error">
+            അംഗ വിവരങ്ങൾ കണ്ടെത്താനായില്ല. Admin-നെ ബന്ധപ്പെടുക.<br>
+            <button class="btn btn-outline mt-2" onclick="logout()">Logout</button>
+          </div>`;
+        return;
+      }
+
+      currentMember = member;
+      document.getElementById('member-name').textContent = member.full_name;
+
+      // Load settings
+      const { data: sets } = await supabase.from('settings').select('key, value');
+      (sets || []).forEach(s => { settings[s.key] = s.value; });
+
+      await loadFinancials();
+      showPage('home');
+    }
+
+    async function loadFinancials() {
+      const { data, error } = await supabase.rpc('get_member_financials', {
+        p_member_id: currentMember.id
+      });
+      if (error) {
+        console.error(error);
+        financials = [
+          { fund: 'tuition', opening_balance: 0, total_due: 0, total_paid: 0, balance: 0 },
+          { fund: 'ramadan', opening_balance: 0, total_due: 0, total_paid: 0, balance: 0 },
+          { fund: 'food', opening_balance: 0, total_due: 0, total_paid: 0, balance: 0 }
+        ];
+      } else {
+        financials = data || [];
+      }
+
+      // Default pay amounts = remaining balance (positive only)
+      financials.forEach(f => {
+        payAmounts[f.fund] = Math.max(0, Number(f.balance) || 0);
+      });
+    }
+
+    function totalOutstanding() {
+      return financials.reduce((s, f) => s + (Number(f.balance) || 0), 0);
+    }
+
+    function showPage(page) {
+      document.querySelectorAll('.bottom-nav a').forEach(a => {
+        a.classList.toggle('active', a.dataset.page === page);
+      });
+
+      const app = document.getElementById('app');
+      if (page === 'home') renderHome(app);
+      else if (page === 'pay') renderPay(app);
+      else if (page === 'history') renderHistory(app);
+      else if (page === 'profile') renderProfile(app);
+    }
+
+    function renderHome(app) {
+      const total = totalOutstanding();
+      app.innerHTML = `
+        <div class="outstanding-banner">
+          <div class="label">ആകെ അടയ്ക്കാനുള്ള തുക</div>
+          <div class="amount">${formatCurrency(total)}</div>
+          <div class="sub">${currentMember.uid} • ${currentMember.full_name}</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">സാമ്പത്തിക വിവരങ്ങൾ</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Opening</th>
+                  <th>Due</th>
+                  <th>Paid</th>
+                  <th>Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${financials.map(f => `
+                  <tr>
+                    <td>${FUND_LABELS[f.fund] || f.fund}</td>
+                    <td>${formatCurrency(f.opening_balance)}</td>
+                    <td>${formatCurrency(f.total_due)}</td>
+                    <td>${formatCurrency(f.total_paid)}</td>
+                    <td style="font-weight:700;color:${f.balance > 0 ? 'var(--danger)' : 'var(--success)'}">
+                      ${formatCurrency(f.balance)}
+                    </td>
+                  </tr>
+                `).join('')}
+                <tr class="total-row">
+                  <td>Total</td>
+                  <td>${formatCurrency(financials.reduce((s,f)=>s+Number(f.opening_balance||0),0))}</td>
+                  <td>${formatCurrency(financials.reduce((s,f)=>s+Number(f.total_due||0),0))}</td>
+                  <td>${formatCurrency(financials.reduce((s,f)=>s+Number(f.total_paid||0),0))}</td>
+                  <td>${formatCurrency(total)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <button class="btn btn-gold btn-block mt-2" onclick="showPage('pay')">
+            ഇന്ന് അടയ്ക്കുക
+          </button>
+        </div>
+      `;
+    }
+
+    function renderPay(app) {
+      const qrUrl = (settings.qr_code_url || '').replace(/^"|"$/g, '');
+      const totalPay = FUND_KEYS.reduce((s, k) => s + (Number(payAmounts[k]) || 0), 0);
+
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">പേയ്‌മെന്റ്</div>
+          <p class="text-muted mb-2" style="font-size:0.85rem">
+            ഓരോ ഫണ്ടിലേക്കും അടയ്ക്കേണ്ട തുക Edit ചെയ്യാം. പൂജ്യം ആക്കിയാൽ ആ ഫണ്ട് ഒഴിവാക്കാം.
+          </p>
+
+          <div class="table-wrap mb-2">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fund</th>
+                  <th>Balance</th>
+                  <th>അടയ്ക്കുന്ന തുക</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${financials.map(f => `
+                  <tr>
+                    <td>${FUND_LABELS[f.fund]}</td>
+                    <td>${formatCurrency(f.balance)}</td>
+                    <td>
+                      <input type="number" min="0" step="1" class="amount-input"
+                        data-fund="${f.fund}"
+                        value="${payAmounts[f.fund] || 0}"
+                        onchange="updatePayAmount('${f.fund}', this.value)" />
+                    </td>
+                  </tr>
+                `).join('')}
+                <tr class="total-row">
+                  <td colspan="2">ആകെ അടയ്ക്കുന്നത്</td>
+                  <td id="pay-total">${formatCurrency(totalPay)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          ${qrUrl ? `
+            <div class="qr-box mb-2">
+              <p class="mb-1" style="font-weight:600;color:var(--green-dark)">Google Pay QR Scan ചെയ്യുക</p>
+              <img src="${qrUrl}" alt="UPI QR Code" />
+              <p class="text-muted mt-1" style="font-size:0.8rem">Scan ചെയ്ത് പണം അടച്ച ശേഷം താഴെ വിവരങ്ങൾ നൽകുക</p>
+            </div>
+          ` : `
+            <div class="alert alert-warning">QR Code ഇതുവരെ സെറ്റ് ചെയ്തിട്ടില്ല. Admin-നെ ബന്ധപ്പെടുക.</div>
+          `}
+
+          <div class="form-group">
+            <label>Transaction ID / UPI Ref No.</label>
+            <input type="text" id="txn-id" class="form-control" placeholder="ഉദാ: 312345678901" />
+          </div>
+          <div class="form-group">
+            <label>കുറിപ്പ് (ഓപ്ഷണൽ)</label>
+            <input type="text" id="pay-notes" class="form-control" placeholder="അധിക വിവരങ്ങൾ" />
+          </div>
+
+          <button class="btn btn-primary btn-block" id="submit-pay-btn" onclick="submitPayment()">
+            പേയ്‌മെന്റ് സബ്മിറ്റ് ചെയ്യുക
+          </button>
+          <p class="text-center text-muted mt-1" style="font-size:0.8rem">
+            Admin confirm ചെയ്ത ശേഷം മാത്രമേ Paid ആയി കണക്കാക്കൂ
+          </p>
+        </div>
+      `;
+    }
+
+    function updatePayAmount(fund, val) {
+      payAmounts[fund] = Math.max(0, Number(val) || 0);
+      const total = FUND_KEYS.reduce((s, k) => s + (Number(payAmounts[k]) || 0), 0);
+      const el = document.getElementById('pay-total');
+      if (el) el.textContent = formatCurrency(total);
+    }
+
+    async function submitPayment() {
+      const total = FUND_KEYS.reduce((s, k) => s + (Number(payAmounts[k]) || 0), 0);
+      if (total <= 0) {
+        showToast('കുറഞ്ഞത് ഒരു ഫണ്ടിലേക്കെങ്കിലും തുക നൽകുക', 'error');
+        return;
+      }
+
+      const txnId = (document.getElementById('txn-id')?.value || '').trim();
+      const notes = (document.getElementById('pay-notes')?.value || '').trim();
+      const btn = document.getElementById('submit-pay-btn');
+      btn.disabled = true;
+      btn.textContent = 'സബ്മിറ്റ് ചെയ്യുന്നു...';
+
+      try {
+        // Insert payment
+        const { data: payment, error: pErr } = await supabase
+          .from('payments')
+          .insert({
+            member_id: currentMember.id,
+            total_amount: total,
+            transaction_id: txnId || null,
+            notes: notes || null,
+            status: 'pending',
+            payment_date: new Date().toISOString().slice(0, 10)
+          })
+          .select()
+          .single();
+
+        if (pErr) throw pErr;
+
+        // Insert allocations
+        const allocations = FUND_KEYS
+          .filter(k => payAmounts[k] > 0)
+          .map(k => ({
+            payment_id: payment.id,
+            fund: k,
+            amount: payAmounts[k]
+          }));
+
+        if (allocations.length) {
+          const { error: aErr } = await supabase
+            .from('payment_allocations')
+            .insert(allocations);
+          if (aErr) throw aErr;
+        }
+
+        showToast('പേയ്‌മെന്റ് സബ്മിറ്റ് ചെയ്തു. Admin confirm ചെയ്യും.');
+        await loadFinancials();
+        showPage('history');
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'Error occurred', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'പേയ്‌മെന്റ് സബ്മിറ്റ് ചെയ്യുക';
+      }
+    }
+
+    async function renderHistory(app) {
+      app.innerHTML = `<div class="spinner"></div>`;
+
+      const { data: payments, error } = await supabase
+        .from('payments')
+        .select(`
+          id, payment_number, total_amount, transaction_id, payment_date, status, created_at,
+          payment_allocations (fund, amount)
+        `)
+        .eq('member_id', currentMember.id)
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (error) {
+        app.innerHTML = `<div class="alert alert-error">${error.message}</div>`;
+        return;
+      }
+
+      if (!payments || !payments.length) {
+        app.innerHTML = `
+          <div class="card text-center">
+            <p class="text-muted">ഇതുവരെ പേയ്‌മെന്റുകളൊന്നുമില്ല</p>
+            <button class="btn btn-gold mt-2" onclick="showPage('pay')">ഇപ്പോൾ അടയ്ക്കുക</button>
+          </div>`;
+        return;
+      }
+
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">പേയ്‌മെന്റ് ഹിസ്റ്ററി</div>
+          ${payments.map(p => `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:white">
+              <div class="flex-between mb-1">
+                <strong>${p.payment_number || '—'}</strong>
+                <span class="badge badge-${p.status}">${p.status}</span>
+              </div>
+              <div class="flex-between text-muted" style="font-size:0.85rem">
+                <span>${formatDate(p.payment_date)}</span>
+                <strong class="text-green">${formatCurrency(p.total_amount)}</strong>
+              </div>
+              ${p.transaction_id ? `<div style="font-size:0.8rem;margin-top:4px">Txn: ${p.transaction_id}</div>` : ''}
+              <div style="font-size:0.8rem;margin-top:6px;color:var(--text-muted)">
+                ${(p.payment_allocations || []).map(a => `${FUND_LABELS[a.fund]}: ${formatCurrency(a.amount)}`).join(' • ')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderProfile(app) {
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">പ്രൊഫൈൽ</div>
+          <div class="form-group">
+            <label>UID</label>
+            <input class="form-control" value="${currentMember.uid}" disabled />
+          </div>
+          <div class="form-group">
+            <label>പേര്</label>
+            <input class="form-control" value="${currentMember.full_name}" disabled />
+          </div>
+          <div class="form-group">
+            <label>വീട്ടുപേര്</label>
+            <input class="form-control" value="${currentMember.house_name || '—'}" disabled />
+          </div>
+          <div class="form-group">
+            <label>ഗ്രൂപ്പ്</label>
+            <input class="form-control" value="${currentMember.group_code}" disabled />
+          </div>
+          <div class="form-group">
+            <label>മൊബൈൽ</label>
+            <input class="form-control" value="${currentMember.mobile}" disabled />
+          </div>
+          <div class="form-group">
+            <label>ചേർന്ന തീയതി</label>
+            <input class="form-control" value="${formatDate(currentMember.joining_date)}" disabled />
+          </div>
+          <div class="form-group">
+            <label>വരിസംഖ്യ നിരക്ക്</label>
+            <input class="form-control" value="${formatCurrency(currentMember.tuition_rate)} / മാസം" disabled />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Password മാറ്റുക</div>
+          <div class="form-group">
+            <label>പുതിയ Password</label>
+            <input type="password" id="new-password" class="form-control" minlength="6" />
+          </div>
+          <div class="form-group">
+            <label>Confirm Password</label>
+            <input type="password" id="confirm-password" class="form-control" minlength="6" />
+          </div>
+          <button class="btn btn-primary btn-block" onclick="changePassword()">Password അപ്ഡേറ്റ് ചെയ്യുക</button>
+        </div>
+      `;
+    }
+
+    async function changePassword() {
+      const np = document.getElementById('new-password').value;
+      const cp = document.getElementById('confirm-password').value;
+      if (np.length < 6) {
+        showToast('Password കുറഞ്ഞത് 6 അക്ഷരം വേണം', 'error');
+        return;
+      }
+      if (np !== cp) {
+        showToast('Password match ആകുന്നില്ല', 'error');
+        return;
+      }
+      const { error } = await supabase.auth.updateUser({ password: np });
+      if (error) showToast(error.message, 'error');
+      else showToast('Password വിജയകരമായി മാറ്റി');
+    }
+
+    init();
+  </script>
+</body>
+</html>

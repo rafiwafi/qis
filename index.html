@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0D5C3D" />
+  <title>QIS Management – Login</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="login-page">
+    <div class="login-card">
+      <div class="login-logo">
+        <h1>QIS <span class="gold">Management</span></h1>
+        <p>സാമ്പത്തിക മാനേജ്മെന്റ് സംവിധാനം</p>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="member">അംഗം</button>
+        <button class="tab" data-tab="admin">അഡ്മിൻ</button>
+      </div>
+
+      <div id="alert-box"></div>
+
+      <!-- MEMBER LOGIN -->
+      <form id="member-login-form">
+        <div class="form-group">
+          <label>UID (ഉദാ: A001)</label>
+          <input type="text" id="member-uid" class="form-control" placeholder="A001" required autocomplete="username" style="text-transform:uppercase" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="member-password" class="form-control" placeholder="മൊബൈൽ നമ്പർ അല്ലെങ്കിൽ പുതിയ password" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="member-login-btn">ലോഗിൻ</button>
+        <p class="text-center text-muted mt-2" style="font-size:0.8rem">
+          ആദ്യത്തെ password = നിങ്ങളുടെ WhatsApp നമ്പർ
+        </p>
+      </form>
+
+      <!-- ADMIN LOGIN -->
+      <form id="admin-login-form" class="hidden">
+        <div class="form-group">
+          <label>Email</label>
+          <input type="email" id="admin-email" class="form-control" placeholder="mpm@gmail.com" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="admin-password" class="form-control" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-gold btn-block" id="admin-login-btn">അഡ്മിൻ ലോഗിൻ</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    // Tab switching
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        const isMember = tab.dataset.tab === 'member';
+        document.getElementById('member-login-form').classList.toggle('hidden', !isMember);
+        document.getElementById('admin-login-form').classList.toggle('hidden', isMember);
+        clearAlert();
+      });
+    });
+
+    function showAlert(msg, type = 'error') {
+      const box = document.getElementById('alert-box');
+      box.innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+    }
+    function clearAlert() {
+      document.getElementById('alert-box').innerHTML = '';
+    }
+
+    // Member login
+    document.getElementById('member-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+      const btn = document.getElementById('member-login-btn');
+      btn.disabled = true;
+      btn.textContent = 'ലോഗിൻ ചെയ്യുന്നു...';
+
+      const uid = document.getElementById('member-uid').value.trim().toUpperCase();
+      const password = document.getElementById('member-password').value;
+
+      try {
+        // Members use uid@qis.local as email for Supabase Auth
+        const email = `${uid.toLowerCase()}@qis.local`;
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+
+        // Verify member exists and is linked
+        const { data: member, error: mErr } = await supabase
+          .from('members')
+          .select('id, uid, full_name, is_active')
+          .eq('uid', uid)
+          .single();
+
+        if (mErr || !member) {
+          await supabase.auth.signOut();
+          throw new Error('അംഗത്തെ കണ്ടെത്താനായില്ല. Admin-നെ ബന്ധപ്പെടുക.');
+        }
+        if (!member.is_active) {
+          await supabase.auth.signOut();
+          throw new Error('ഈ അക്കൗണ്ട് നിഷ്ക്രിയമാണ്.');
+        }
+
+        window.location.href = 'member.html';
+      } catch (err) {
+        showAlert(err.message || 'ലോഗിൻ പരാജയപ്പെട്ടു');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'ലോഗിൻ';
+      }
+    });
+
+    // Admin login
+    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearAlert();
+      const btn = document.getElementById('admin-login-btn');
+      btn.disabled = true;
+      btn.textContent = 'ലോഗിൻ ചെയ്യുന്നു...';
+
+      const email = document.getElementById('admin-email').value.trim();
+      const password = document.getElementById('admin-password').value;
+
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+
+        // Check role
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .single();
+
+        if (!profile || profile.role !== 'admin') {
+          await supabase.auth.signOut();
+          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല');
+        }
+
+        window.location.href = 'admin.html';
+      } catch (err) {
+        showAlert(err.message || 'ലോഗിൻ പരാജയപ്പെട്ടു');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'അഡ്മിൻ ലോഗിൻ';
+      }
+    });
+
+    // Auto redirect if already logged in
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', session.user.id)
+          .single();
+        if (profile?.role === 'admin') {
+          window.location.href = 'admin.html';
+        } else {
+          window.location.href = 'member.html';
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
