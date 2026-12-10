@@ -43,7 +43,7 @@
       <form id="admin-login-form" class="hidden">
         <div class="form-group">
           <label>Email</label>
-          <input type="email" id="admin-email" class="form-control" placeholder="**********@gmail.com" required autocomplete="username" />
+          <input type="email" id="admin-email" class="form-control" placeholder="mpm@gmail.com" required autocomplete="username" />
         </div>
         <div class="form-group">
           <label>Password</label>
@@ -91,22 +91,22 @@
       try {
         // Members use uid@qis.local as email for Supabase Auth
         const email = `${uid.toLowerCase()}@qis.local`;
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
         // Verify member exists and is linked
-        const { data: member, error: mErr } = await supabase
+        const { data: member, error: mErr } = await sb
           .from('members')
           .select('id, uid, full_name, is_active')
           .eq('uid', uid)
           .single();
 
         if (mErr || !member) {
-          await supabase.auth.signOut();
+          await sb.auth.signOut();
           throw new Error('അംഗത്തെ കണ്ടെത്താനായില്ല. Admin-നെ ബന്ധപ്പെടുക.');
         }
         if (!member.is_active) {
-          await supabase.auth.signOut();
+          await sb.auth.signOut();
           throw new Error('ഈ അക്കൗണ്ട് നിഷ്ക്രിയമാണ്.');
         }
 
@@ -131,18 +131,18 @@
       const password = document.getElementById('admin-password').value;
 
       try {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
         // Check role
-        const { data: profile } = await supabase
+        const { data: profile } = await sb
           .from('profiles')
           .select('role')
           .eq('id', data.user.id)
           .single();
 
         if (!profile || profile.role !== 'admin') {
-          await supabase.auth.signOut();
+          await sb.auth.signOut();
           throw new Error('അഡ്മിൻ അനുമതി ഇല്ല');
         }
 
@@ -157,9 +157,9 @@
 
     // Auto redirect if already logged in
     (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await sb.auth.getSession();
       if (session) {
-        const { data: profile } = await supabase
+        const { data: profile } = await sb
           .from('profiles')
           .select('role')
           .eq('id', session.user.id)
