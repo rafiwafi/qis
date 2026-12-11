@@ -46,9 +46,11 @@
     }
 
     async function loadSettings() {
-      const { data } = await sb.from('settings').select('key, value');
-      (data || []).forEach(s => { settings[s.key] = typeof s.value === 'string' ? JSON.parse(s.value) : s.value; });
-    }
+  const { data } = await sb.from('settings').select('key, value');
+  (data || []).forEach(s => { 
+    settings[s.key] = s.value; 
+  });
+}
 
     async function loadMembers() {
       const { data, error } = await sb
