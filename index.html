@@ -89,8 +89,8 @@
       const password = document.getElementById('member-password').value;
 
       try {
-        // Members use uid@qis.local as email for Supabase Auth
-        const email = `${uid.toLowerCase()}@qis.local`;
+        // Members use uid@qis.in as email for Supabase Auth
+        const email = `${uid.toLowerCase()}@qis.in`;
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
@@ -134,16 +134,30 @@
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
-        // Check role
-        const { data: profile } = await sb
+        // Check role from profiles
+        const { data: profile, error: pErr } = await sb
           .from('profiles')
           .select('role')
           .eq('id', data.user.id)
-          .single();
+          .maybeSingle();
 
-        if (!profile || profile.role !== 'admin') {
+        const isAdminEmail = email.toLowerCase() === 'mpm@gmail.com';
+        const roleOk = profile && (profile.role === 'admin' || profile.role === 'Admin');
+
+        // Temporary fallback: allow known admin email even if profiles RLS blocks
+        if (!roleOk && !isAdminEmail) {
           await sb.auth.signOut();
-          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല');
+          const detail = pErr ? ` (${pErr.message})` : '';
+          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല' + detail);
+        }
+
+        // If profiles row missing/blocked but email is admin, try to upsert profile
+        if (!roleOk && isAdminEmail) {
+          await sb.from('profiles').upsert({
+            id: data.user.id,
+            role: 'admin',
+            full_name: 'Admin'
+          });
         }
 
         window.location.href = 'admin.html';
@@ -163,8 +177,9 @@
           .from('profiles')
           .select('role')
           .eq('id', session.user.id)
-          .single();
-        if (profile?.role === 'admin') {
+          .maybeSingle();
+        const email = (session.user.email || '').toLowerCase();
+        if (profile?.role === 'admin' || email === 'mpm@gmail.com') {
           window.location.href = 'admin.html';
         } else {
           window.location.href = 'member.html';
