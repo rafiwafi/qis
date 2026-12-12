@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-</head> 
+</head>
 <body>
   <header class="app-header">
     <h1>QIS <span class="logo-gold">Admin</span></h1>
@@ -46,11 +46,9 @@
     }
 
     async function loadSettings() {
-  const { data } = await sb.from('settings').select('key, value');
-  (data || []).forEach(s => { 
-    settings[s.key] = s.value; 
-  });
-}
+      const { data } = await sb.from('settings').select('key, value');
+      (data || []).forEach(s => { settings[s.key] = typeof s.value === 'string' ? JSON.parse(s.value) : s.value; });
+    }
 
     async function loadMembers() {
       const { data, error } = await sb
@@ -294,68 +292,45 @@
         showToast('UID, Name, Mobile നിർബന്ധമാണ്', 'error');
         return;
       }
+      if (mobile.length < 10) {
+        showToast('Mobile number 10 digit ആയിരിക്കണം', 'error');
+        return;
+      }
 
       try {
-        // 1. Create auth user (email = uid@qis.local, password = mobile)
-        const email = `${uid.toLowerCase()}@qis.local`;
-        const { data: authData, error: authErr } = await sb.auth.signUp({
-          email,
-          password: mobile,
-          options: { data: { full_name: name } }
-        });
-        // Note: if email confirmation is enabled, user may need confirm. 
-        // For production, disable email confirmation in Supabase Auth settings.
+        showToast('Saving member + login...', 'info');
 
-        if (authErr && !authErr.message.includes('already')) {
-          // Try admin create via service role is not available from client.
-          // Fallback: just create member without auth link, admin can link later.
-          console.warn('Auth create warning:', authErr.message);
-        }
-
-        const authUserId = authData?.user?.id || null;
-
-        // 2. Insert member
-        const { data: member, error: mErr } = await sb
-          .from('members')
-          .insert({
+        // One click: Edge Function creates Auth user + member + balances
+        const { data, error } = await sb.functions.invoke('create-member', {
+          body: {
             uid,
             full_name: name,
             house_name: house || null,
             group_code: group,
-            mobile,
+            mobile: mobile.replace(/\D/g, '').slice(-10),
             joining_date: join,
             tuition_rate: rate,
-            auth_user_id: authUserId,
-            is_active: true
-          })
-          .select()
-          .single();
-
-        if (mErr) throw mErr;
-
-        // 3. Opening balances
-        const obs = [];
-        if (obT) obs.push({ member_id: member.id, fund: 'tuition', amount: obT });
-        if (obR) obs.push({ member_id: member.id, fund: 'ramadan', amount: obR });
-        if (obF) obs.push({ member_id: member.id, fund: 'food', amount: obF });
-        if (obs.length) {
-          await sb.from('opening_balances').insert(obs);
-        }
-
-        // 4. Rate history
-        await sb.from('tuition_rate_history').insert({
-          member_id: member.id,
-          rate,
-          effective_from: join.slice(0, 8) + '01'
+            opening_tuition: obT,
+            opening_ramadan: obR,
+            opening_food: obF
+          }
         });
 
-        showToast('Member added successfully');
+        if (error) throw error;
+        if (data && data.error) throw new Error(data.error);
+
         closeModal();
         await loadMembers();
         renderMembers(document.getElementById('app'));
+        showToast('Success! Login = UID + Mobile password');
       } catch (err) {
         console.error(err);
-        showToast(err.message || 'Error', 'error');
+        const msg = err.message || String(err);
+        if (/function|404|failed to send|not found/i.test(msg)) {
+          showToast('Edge Function deploy ചെയ്യണം. docs/SIMPLE_MEMBER_SETUP.md നോക്കുക', 'error');
+        } else {
+          showToast(msg, 'error');
+        }
       }
     }
 
@@ -704,7 +679,7 @@
       let ok = 0, fail = 0;
       for (const r of rows) {
         try {
-          const email = `${r.uid.toLowerCase()}@qis.local`;
+          const email = `${r.uid.toLowerCase()}@qis.in`;
           let authUserId = null;
           try {
             const { data: authData } = await sb.auth.signUp({
