@@ -188,7 +188,7 @@
               <tr>
                 <th>UID</th>
                 <th>Name</th>
-                <th>Group</th>
+                <th>House Name</th>
                 <th>Rate</th>
                 <th>Status</th>
                 <th></th>
@@ -199,6 +199,7 @@
                 <tr>
                   <td><strong>${m.uid}</strong></td>
                   <td>${m.full_name}<br><small class="text-muted">${m.mobile}</small></td>
+                  <td>${m.house_name}</td>
                   <td>${m.group_code}</td>
                   <td>${formatCurrency(m.tuition_rate)}</td>
                   <td>${m.is_active ? '<span class="badge badge-confirmed">Active</span>' : '<span class="badge badge-cancelled">Inactive</span>'}</td>
