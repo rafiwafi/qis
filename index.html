@@ -7,54 +7,110 @@
   <title>QIS Management – Login</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    .pw-wrap { position: relative; }
+    .pw-wrap .form-control { padding-right: 44px; }
+    .pw-eye {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+      color: #6b6b6b;
+      font-size: 1.15rem;
+      line-height: 1;
+    }
+    .pw-eye:hover { color: var(--green-dark, #0D5C3D); }
+    .link-row {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .link-row a {
+      font-size: 0.85rem;
+      color: var(--gold-dark, #A8841A);
+      text-decoration: none;
+    }
+    .link-row a:hover { text-decoration: underline; }
+  </style>
 </head>
 <body>
   <div class="login-page">
     <div class="login-card">
       <div class="login-logo">
         <h1>QIS <span class="gold">Management</span></h1>
-        <p>ഓണ്‍ലൈന്‍ പേയ്മന്‍റ്</p>
+        <p>ഓൺലൈൻ പേയ്മെന്റ്</p>
       </div>
 
       <div id="alert-box"></div>
 
-      <!-- MEMBER LOGIN (primary) -->
-      <form id="member-login-form">
-        <div class="form-group">
-          <label>UID (ഉദാ: A001)</label>
-          <input type="text" id="member-uid" class="form-control" placeholder="A001" required autocomplete="username" style="text-transform:uppercase" />
-        </div>
-        <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="member-password" class="form-control" placeholder="മൊബൈൽ നമ്പർ / password" required autocomplete="current-password" />
-        </div>
-        <button type="submit" class="btn btn-primary btn-block" id="member-login-btn">ലോഗിൻ</button>
-        <p class="text-center text-muted mt-1" style="font-size:0.8rem;margin-top:10px">
-          ആദ്യ password = WhatsApp നമ്പർ
-        </p>
-        <p class="text-center mt-1" style="font-size:0.85rem">
-          <a href="#" id="forgot-link" style="color:var(--gold-dark)">Password മറന്നോ?</a>
-        </p>
-      </form>
-
-      <!-- Forgot password panel -->
-      <div id="forgot-panel" class="hidden" style="margin-top:8px">
-        <div class="alert alert-info" style="font-size:0.85rem">
-          Password reset Admin മാത്രമേ ചെയ്യൂ.<br>
-          WhatsApp: <strong id="admin-wa-display">9048020243</strong><br>
-          UIDയും പേരും അയച്ച് password reset അഭ്യർത്ഥിക്കുക.
-        </div>
-        <button type="button" class="btn btn-outline btn-block btn-sm" id="back-login-btn">← Login-ലേക്ക് മടങ്ങുക</button>
+      <div id="panel-login">
+        <form id="member-login-form">
+          <div class="form-group">
+            <label>UID (ഉദാ: A001)</label>
+            <input type="text" id="member-uid" class="form-control" placeholder="A001" required autocomplete="username" style="text-transform:uppercase" />
+          </div>
+          <div class="form-group">
+            <label>Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="member-password" class="form-control" placeholder="മൊബൈൽ നമ്പർ / password" required autocomplete="current-password" />
+              <button type="button" class="pw-eye" data-target="member-password" aria-label="Show password">👁</button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="member-login-btn">ലോഗിൻ</button>
+          <p class="text-center text-muted mt-1" style="font-size:0.8rem;margin-top:10px">
+            ആദ്യ password = WhatsApp നമ്പർ
+          </p>
+          <div class="link-row">
+            <a href="#" id="forgot-link">Password മറന്നോ?</a>
+          </div>
+        </form>
       </div>
 
-      <!-- Admin: simple text link -->
-      <div style="margin-top:22px;padding-top:14px;border-top:1px solid var(--border);text-align:center">
-        <a href="#" id="show-admin-link" style="font-size:0.8rem;color:#8a8a8a;text-decoration:none">
-          Admin login
-        </a>
+      <div id="panel-reset" class="hidden">
+        <p style="font-weight:600;color:var(--green-dark);margin-bottom:12px;text-align:center">Password മാറ്റുക</p>
+        <form id="reset-form">
+          <div class="form-group">
+            <label>UID</label>
+            <input type="text" id="reset-uid" class="form-control" placeholder="A001" required style="text-transform:uppercase" />
+          </div>
+          <div class="form-group">
+            <label>നിലവിലെ Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="reset-old" class="form-control" required />
+              <button type="button" class="pw-eye" data-target="reset-old">👁</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>പുതിയ Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="reset-new" class="form-control" minlength="6" required />
+              <button type="button" class="pw-eye" data-target="reset-new">👁</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Confirm Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="reset-confirm" class="form-control" minlength="6" required />
+              <button type="button" class="pw-eye" data-target="reset-confirm">👁</button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="reset-btn">Password Save ചെയ്യുക</button>
+          <p class="text-center mt-2">
+            <a href="#" id="back-from-reset" style="font-size:0.85rem;color:#8a8a8a">← Login-ലേക്ക് മടങ്ങുക</a>
+          </p>
+        </form>
       </div>
 
-      <!-- ADMIN LOGIN (hidden by default) -->
+      <div id="admin-link-wrap" style="margin-top:22px;padding-top:14px;border-top:1px solid var(--border);text-align:center">
+        <a href="#" id="show-admin-link" style="font-size:0.8rem;color:#8a8a8a;text-decoration:none">Admin login</a>
+      </div>
+
       <form id="admin-login-form" class="hidden" style="margin-top:14px">
         <div class="form-group">
           <label>Admin Email</label>
@@ -62,7 +118,10 @@
         </div>
         <div class="form-group">
           <label>Password</label>
-          <input type="password" id="admin-password" class="form-control" required autocomplete="current-password" />
+          <div class="pw-wrap">
+            <input type="password" id="admin-password" class="form-control" required autocomplete="current-password" />
+            <button type="button" class="pw-eye" data-target="admin-password">👁</button>
+          </div>
         </div>
         <button type="submit" class="btn btn-gold btn-block" id="admin-login-btn">Admin Login</button>
         <p class="text-center mt-1">
@@ -76,72 +135,76 @@
   <script src="auth.js"></script>
   <script>
     function showAlert(msg, type = 'error') {
-      document.getElementById('alert-box').innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+      document.getElementById('alert-box').innerHTML = '<div class="alert alert-' + type + '">' + msg + '</div>';
     }
     function clearAlert() {
       document.getElementById('alert-box').innerHTML = '';
     }
 
-    document.getElementById('show-admin-link').addEventListener('click', (e) => {
-      e.preventDefault();
-      clearAlert();
-      document.getElementById('member-login-form').classList.add('hidden');
-      document.getElementById('forgot-panel').classList.add('hidden');
-      document.getElementById('admin-login-form').classList.remove('hidden');
-      document.getElementById('show-admin-link').parentElement.classList.add('hidden');
+    document.querySelectorAll('.pw-eye').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var input = document.getElementById(btn.dataset.target);
+        if (!input) return;
+        if (input.type === 'password') {
+          input.type = 'text';
+          btn.textContent = '🙈';
+        } else {
+          input.type = 'password';
+          btn.textContent = '👁';
+        }
+      });
     });
 
-    document.getElementById('hide-admin-link').addEventListener('click', (e) => {
-      e.preventDefault();
+    function showPanel(name) {
       clearAlert();
+      document.getElementById('panel-login').classList.toggle('hidden', name !== 'login');
+      document.getElementById('panel-reset').classList.toggle('hidden', name !== 'reset');
       document.getElementById('admin-login-form').classList.add('hidden');
-      document.getElementById('member-login-form').classList.remove('hidden');
-      document.getElementById('show-admin-link').parentElement.classList.remove('hidden');
-    });
+      document.getElementById('admin-link-wrap').classList.toggle('hidden', name !== 'login');
+    }
 
-    document.getElementById('forgot-link').addEventListener('click', (e) => {
+    document.getElementById('forgot-link').addEventListener('click', function(e) {
+      e.preventDefault();
+      showPanel('reset');
+    });
+    document.getElementById('back-from-reset').addEventListener('click', function(e) {
+      e.preventDefault();
+      showPanel('login');
+    });
+    document.getElementById('show-admin-link').addEventListener('click', function(e) {
       e.preventDefault();
       clearAlert();
-      document.getElementById('member-login-form').classList.add('hidden');
-      document.getElementById('forgot-panel').classList.remove('hidden');
+      document.getElementById('panel-login').classList.add('hidden');
+      document.getElementById('panel-reset').classList.add('hidden');
+      document.getElementById('admin-login-form').classList.remove('hidden');
+      document.getElementById('admin-link-wrap').classList.add('hidden');
+    });
+    document.getElementById('hide-admin-link').addEventListener('click', function(e) {
+      e.preventDefault();
+      showPanel('login');
     });
 
-    document.getElementById('back-login-btn').addEventListener('click', () => {
-      document.getElementById('forgot-panel').classList.add('hidden');
-      document.getElementById('member-login-form').classList.remove('hidden');
-    });
-
-    // Member login
-    document.getElementById('member-login-form').addEventListener('submit', async (e) => {
+    document.getElementById('member-login-form').addEventListener('submit', async function(e) {
       e.preventDefault();
       clearAlert();
-      const btn = document.getElementById('member-login-btn');
+      var btn = document.getElementById('member-login-btn');
       btn.disabled = true;
       btn.textContent = 'ലോഗിൻ ചെയ്യുന്നു...';
-
-      const uid = document.getElementById('member-uid').value.trim().toUpperCase();
-      const password = document.getElementById('member-password').value;
-
+      var uid = document.getElementById('member-uid').value.trim().toUpperCase();
+      var password = document.getElementById('member-password').value;
       try {
-        const email = `${uid.toLowerCase()}@qis.in`;
-        const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-
-        const { data: member, error: mErr } = await sb
-          .from('members')
-          .select('id, uid, full_name, is_active')
-          .eq('uid', uid)
-          .maybeSingle();
-
-        if (mErr || !member) {
+        var email = uid.toLowerCase() + '@qis.in';
+        var res = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (res.error) throw res.error;
+        var mem = await sb.from('members').select('id, uid, full_name, is_active').eq('uid', uid).maybeSingle();
+        if (mem.error || !mem.data) {
           await sb.auth.signOut();
           throw new Error('അംഗത്തെ കണ്ടെത്താനായില്ല. Admin-നെ ബന്ധപ്പെടുക.');
         }
-        if (!member.is_active) {
+        if (!mem.data.is_active) {
           await sb.auth.signOut();
           throw new Error('ഈ അക്കൗണ്ട് നിഷ്ക്രിയമാണ്.');
         }
-
         window.location.href = 'member.html';
       } catch (err) {
         showAlert(err.message || 'ലോഗിൻ പരാജയപ്പെട്ടു');
@@ -151,39 +214,58 @@
       }
     });
 
-    // Admin login
-    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
+    document.getElementById('reset-form').addEventListener('submit', async function(e) {
       e.preventDefault();
       clearAlert();
-      const btn = document.getElementById('admin-login-btn');
+      var btn = document.getElementById('reset-btn');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      var uid = document.getElementById('reset-uid').value.trim().toUpperCase();
+      var oldPw = document.getElementById('reset-old').value;
+      var newPw = document.getElementById('reset-new').value;
+      var confirmPw = document.getElementById('reset-confirm').value;
+      try {
+        if (newPw.length < 6) throw new Error('പുതിയ password കുറഞ്ഞത് 6 അക്ഷരം വേണം');
+        if (newPw !== confirmPw) throw new Error('പുതിയ password match ആകുന്നില്ല');
+        var email = uid.toLowerCase() + '@qis.in';
+        var loginRes = await sb.auth.signInWithPassword({ email: email, password: oldPw });
+        if (loginRes.error) throw new Error('UID അല്ലെങ്കിൽ നിലവിലെ password തെറ്റാണ്');
+        var upRes = await sb.auth.updateUser({ password: newPw });
+        if (upRes.error) throw upRes.error;
+        await sb.auth.signOut();
+        showAlert('Password വിജയകരമായി മാറ്റി. പുതിയ password ഉപയോഗിച്ച് login ചെയ്യുക.', 'success');
+        document.getElementById('reset-form').reset();
+        setTimeout(function() { showPanel('login'); }, 2000);
+      } catch (err) {
+        showAlert(err.message || 'Password change failed');
+        try { await sb.auth.signOut(); } catch (_) {}
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Password Save ചെയ്യുക';
+      }
+    });
+
+    document.getElementById('admin-login-form').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      clearAlert();
+      var btn = document.getElementById('admin-login-btn');
       btn.disabled = true;
       btn.textContent = 'ലോഗിൻ...';
-
-      const email = document.getElementById('admin-email').value.trim();
-      const password = document.getElementById('admin-password').value;
-
+      var email = document.getElementById('admin-email').value.trim();
+      var password = document.getElementById('admin-password').value;
       try {
-        const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-
-        const { data: profile, error: pErr } = await sb
-          .from('profiles')
-          .select('role')
-          .eq('id', data.user.id)
-          .maybeSingle();
-
-        const isAdminEmail = email.toLowerCase() === 'mpm@gmail.com';
-        const roleOk = profile && profile.role === 'admin';
-
+        var data = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (data.error) throw data.error;
+        var profile = await sb.from('profiles').select('role').eq('id', data.data.user.id).maybeSingle();
+        var isAdminEmail = email.toLowerCase() === 'mpm@gmail.com';
+        var roleOk = profile.data && profile.data.role === 'admin';
         if (!roleOk && !isAdminEmail) {
           await sb.auth.signOut();
-          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല' + (pErr ? ' (' + pErr.message + ')' : ''));
+          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല');
         }
-
         if (!roleOk && isAdminEmail) {
-          await sb.from('profiles').upsert({ id: data.user.id, role: 'admin', full_name: 'Admin' });
+          await sb.from('profiles').upsert({ id: data.data.user.id, role: 'admin', full_name: 'Admin' });
         }
-
         window.location.href = 'admin.html';
       } catch (err) {
         showAlert(err.message || 'ലോഗിൻ പരാജയപ്പെട്ടു');
@@ -193,17 +275,13 @@
       }
     });
 
-    // Auto redirect
-    (async () => {
-      const { data: { session } } = await sb.auth.getSession();
+    (async function() {
+      var sessionRes = await sb.auth.getSession();
+      var session = sessionRes.data.session;
       if (session) {
-        const { data: profile } = await sb
-          .from('profiles')
-          .select('role')
-          .eq('id', session.user.id)
-          .maybeSingle();
-        const em = (session.user.email || '').toLowerCase();
-        if (profile?.role === 'admin' || em === 'mpm@gmail.com') {
+        var profile = await sb.from('profiles').select('role').eq('id', session.user.id).maybeSingle();
+        var em = (session.user.email || '').toLowerCase();
+        if ((profile.data && profile.data.role === 'admin') || em === 'mpm@gmail.com') {
           window.location.href = 'admin.html';
         } else {
           window.location.href = 'member.html';
