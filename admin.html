@@ -206,7 +206,6 @@
                 <th>UID</th>
                 <th>Name</th>
                 <th>House Name</th>
-                <th>Rate</th>
                 <th>Status</th>
                 <th>Edit</th>
               </tr>
@@ -217,7 +216,6 @@
                   <td><strong>${m.uid}</strong></td>
                   <td>${m.full_name}<br><small class="text-muted">${m.mobile}</small></td>
                   <td>${m.house_name}</td>
-                  <td>${formatCurrency(m.tuition_rate)}</td>
                   <td>${m.is_active ? '<span class="badge badge-confirmed">Active</span>' : '<span class="badge badge-cancelled">Inactive</span>'}</td>
                   <td>
                     <button class="btn btn-sm btn-outline" onclick="viewMember('${m.id}')">View</button>
