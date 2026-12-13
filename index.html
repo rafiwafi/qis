@@ -16,14 +16,9 @@
         <p>ഓണ്‍ലൈന്‍ പേയ്മന്‍റ്</p>
       </div>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="member">അംഗം</button>
-        <button class="tab" data-tab="admin">അഡ്മിൻ</button>
-      </div>
-
       <div id="alert-box"></div>
 
-      <!-- MEMBER LOGIN -->
+      <!-- MEMBER LOGIN (primary) -->
       <form id="member-login-form">
         <div class="form-group">
           <label>UID (ഉദാ: A001)</label>
@@ -31,25 +26,48 @@
         </div>
         <div class="form-group">
           <label>Password</label>
-          <input type="password" id="member-password" class="form-control" placeholder="മൊബൈൽ നമ്പർ അല്ലെങ്കിൽ പുതിയ password" required autocomplete="current-password" />
+          <input type="password" id="member-password" class="form-control" placeholder="മൊബൈൽ നമ്പർ / password" required autocomplete="current-password" />
         </div>
         <button type="submit" class="btn btn-primary btn-block" id="member-login-btn">ലോഗിൻ</button>
-        <p class="text-center text-muted mt-2" style="font-size:0.8rem">
-          ആദ്യത്തെ password = നിങ്ങളുടെ WhatsApp നമ്പർ
+        <p class="text-center text-muted mt-1" style="font-size:0.8rem;margin-top:10px">
+          ആദ്യ password = WhatsApp നമ്പർ
+        </p>
+        <p class="text-center mt-1" style="font-size:0.85rem">
+          <a href="#" id="forgot-link" style="color:var(--gold-dark)">Password മറന്നോ?</a>
         </p>
       </form>
 
-      <!-- ADMIN LOGIN -->
-      <form id="admin-login-form" class="hidden">
+      <!-- Forgot password panel -->
+      <div id="forgot-panel" class="hidden" style="margin-top:8px">
+        <div class="alert alert-info" style="font-size:0.85rem">
+          Password reset Admin മാത്രമേ ചെയ്യൂ.<br>
+          WhatsApp: <strong id="admin-wa-display">9048020243</strong><br>
+          UIDയും പേരും അയച്ച് password reset അഭ്യർത്ഥിക്കുക.
+        </div>
+        <button type="button" class="btn btn-outline btn-block btn-sm" id="back-login-btn">← Login-ലേക്ക് മടങ്ങുക</button>
+      </div>
+
+      <!-- Admin: simple text link -->
+      <div style="margin-top:22px;padding-top:14px;border-top:1px solid var(--border);text-align:center">
+        <a href="#" id="show-admin-link" style="font-size:0.8rem;color:#8a8a8a;text-decoration:none">
+          Admin login
+        </a>
+      </div>
+
+      <!-- ADMIN LOGIN (hidden by default) -->
+      <form id="admin-login-form" class="hidden" style="margin-top:14px">
         <div class="form-group">
-          <label>Email</label>
-          <input type="email" id="admin-email" class="form-control" placeholder="**********@gmail.com" required autocomplete="username" />
+          <label>Admin Email</label>
+          <input type="email" id="admin-email" class="form-control" placeholder="mpm@gmail.com" required autocomplete="username" />
         </div>
         <div class="form-group">
           <label>Password</label>
           <input type="password" id="admin-password" class="form-control" required autocomplete="current-password" />
         </div>
-        <button type="submit" class="btn btn-gold btn-block" id="admin-login-btn">അഡ്മിൻ ലോഗിൻ</button>
+        <button type="submit" class="btn btn-gold btn-block" id="admin-login-btn">Admin Login</button>
+        <p class="text-center mt-1">
+          <a href="#" id="hide-admin-link" style="font-size:0.8rem;color:#8a8a8a">← അംഗ login</a>
+        </p>
       </form>
     </div>
   </div>
@@ -57,25 +75,41 @@
   <script src="config.js"></script>
   <script src="auth.js"></script>
   <script>
-    // Tab switching
-    document.querySelectorAll('.tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        const isMember = tab.dataset.tab === 'member';
-        document.getElementById('member-login-form').classList.toggle('hidden', !isMember);
-        document.getElementById('admin-login-form').classList.toggle('hidden', isMember);
-        clearAlert();
-      });
-    });
-
     function showAlert(msg, type = 'error') {
-      const box = document.getElementById('alert-box');
-      box.innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+      document.getElementById('alert-box').innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
     }
     function clearAlert() {
       document.getElementById('alert-box').innerHTML = '';
     }
+
+    document.getElementById('show-admin-link').addEventListener('click', (e) => {
+      e.preventDefault();
+      clearAlert();
+      document.getElementById('member-login-form').classList.add('hidden');
+      document.getElementById('forgot-panel').classList.add('hidden');
+      document.getElementById('admin-login-form').classList.remove('hidden');
+      document.getElementById('show-admin-link').parentElement.classList.add('hidden');
+    });
+
+    document.getElementById('hide-admin-link').addEventListener('click', (e) => {
+      e.preventDefault();
+      clearAlert();
+      document.getElementById('admin-login-form').classList.add('hidden');
+      document.getElementById('member-login-form').classList.remove('hidden');
+      document.getElementById('show-admin-link').parentElement.classList.remove('hidden');
+    });
+
+    document.getElementById('forgot-link').addEventListener('click', (e) => {
+      e.preventDefault();
+      clearAlert();
+      document.getElementById('member-login-form').classList.add('hidden');
+      document.getElementById('forgot-panel').classList.remove('hidden');
+    });
+
+    document.getElementById('back-login-btn').addEventListener('click', () => {
+      document.getElementById('forgot-panel').classList.add('hidden');
+      document.getElementById('member-login-form').classList.remove('hidden');
+    });
 
     // Member login
     document.getElementById('member-login-form').addEventListener('submit', async (e) => {
@@ -89,17 +123,15 @@
       const password = document.getElementById('member-password').value;
 
       try {
-        // Members use uid@qis.in as email for Supabase Auth
         const email = `${uid.toLowerCase()}@qis.in`;
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
-        // Verify member exists and is linked
         const { data: member, error: mErr } = await sb
           .from('members')
           .select('id, uid, full_name, is_active')
           .eq('uid', uid)
-          .single();
+          .maybeSingle();
 
         if (mErr || !member) {
           await sb.auth.signOut();
@@ -125,7 +157,7 @@
       clearAlert();
       const btn = document.getElementById('admin-login-btn');
       btn.disabled = true;
-      btn.textContent = 'ലോഗിൻ ചെയ്യുന്നു...';
+      btn.textContent = 'ലോഗിൻ...';
 
       const email = document.getElementById('admin-email').value.trim();
       const password = document.getElementById('admin-password').value;
@@ -134,7 +166,6 @@
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
-        // Check role from profiles
         const { data: profile, error: pErr } = await sb
           .from('profiles')
           .select('role')
@@ -142,22 +173,15 @@
           .maybeSingle();
 
         const isAdminEmail = email.toLowerCase() === 'mpm@gmail.com';
-        const roleOk = profile && (profile.role === 'admin' || profile.role === 'Admin');
+        const roleOk = profile && profile.role === 'admin';
 
-        // Temporary fallback: allow known admin email even if profiles RLS blocks
         if (!roleOk && !isAdminEmail) {
           await sb.auth.signOut();
-          const detail = pErr ? ` (${pErr.message})` : '';
-          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല' + detail);
+          throw new Error('അഡ്മിൻ അനുമതി ഇല്ല' + (pErr ? ' (' + pErr.message + ')' : ''));
         }
 
-        // If profiles row missing/blocked but email is admin, try to upsert profile
         if (!roleOk && isAdminEmail) {
-          await sb.from('profiles').upsert({
-            id: data.user.id,
-            role: 'admin',
-            full_name: 'Admin'
-          });
+          await sb.from('profiles').upsert({ id: data.user.id, role: 'admin', full_name: 'Admin' });
         }
 
         window.location.href = 'admin.html';
@@ -165,11 +189,11 @@
         showAlert(err.message || 'ലോഗിൻ പരാജയപ്പെട്ടു');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'അഡ്മിൻ ലോഗിൻ';
+        btn.textContent = 'Admin Login';
       }
     });
 
-    // Auto redirect if already logged in
+    // Auto redirect
     (async () => {
       const { data: { session } } = await sb.auth.getSession();
       if (session) {
@@ -178,8 +202,8 @@
           .select('role')
           .eq('id', session.user.id)
           .maybeSingle();
-        const email = (session.user.email || '').toLowerCase();
-        if (profile?.role === 'admin' || email === 'mpm@gmail.com') {
+        const em = (session.user.email || '').toLowerCase();
+        if (profile?.role === 'admin' || em === 'mpm@gmail.com') {
           window.location.href = 'admin.html';
         } else {
           window.location.href = 'member.html';
