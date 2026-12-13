@@ -23,6 +23,8 @@
       <button class="tab active" data-page="dashboard" onclick="nav('dashboard')">Dashboard</button>
       <button class="tab" data-page="members" onclick="nav('members')">Members</button>
       <button class="tab" data-page="payments" onclick="nav('payments')">Payments</button>
+      <button class="tab" data-page="paylist" onclick="nav('paylist')">Pay List</button>
+      <button class="tab" data-page="monthly" onclick="nav('monthly')">Monthly</button>
       <button class="tab" data-page="dues" onclick="nav('dues')">Dues</button>
       <button class="tab" data-page="import" onclick="nav('import')">Import</button>
       <button class="tab" data-page="settings" onclick="nav('settings')">Settings</button>
@@ -51,23 +53,38 @@
     }
 
     async function loadMembers() {
-      const { data, error } = await sb
-        .from('members')
-        .select('*')
-        .order('group_code')
-        .order('uid');
-      if (error) console.error(error);
-      allMembers = data || [];
+      try {
+        const { data, error } = await sb
+          .from('members')
+          .select('*')
+          .order('uid', { ascending: true });
+        if (error) {
+          console.error('loadMembers:', error);
+          showToast('Members load error: ' + error.message, 'error');
+          allMembers = [];
+          return;
+        }
+        allMembers = data || [];
+      } catch (e) {
+        console.error(e);
+        allMembers = [];
+      }
     }
 
-    function nav(page) {
+    async function nav(page) {
       document.querySelectorAll('.tabs .tab').forEach(t => {
         t.classList.toggle('active', t.dataset.page === page);
       });
       const app = document.getElementById('app');
+      // Always refresh members when opening members / lists
+      if (page === 'members' || page === 'dashboard' || page === 'paylist') {
+        await loadMembers();
+      }
       if (page === 'dashboard') renderDashboard(app);
       else if (page === 'members') renderMembers(app);
       else if (page === 'payments') renderPayments(app);
+      else if (page === 'paylist') renderPayList(app);
+      else if (page === 'monthly') renderMonthlyList(app);
       else if (page === 'dues') renderDues(app);
       else if (page === 'import') renderImport(app);
       else if (page === 'settings') renderSettings(app);
@@ -188,7 +205,7 @@
               <tr>
                 <th>UID</th>
                 <th>Name</th>
-                <th>House Name</th>
+                <th>Group</th>
                 <th>Rate</th>
                 <th>Status</th>
                 <th></th>
@@ -199,7 +216,6 @@
                 <tr>
                   <td><strong>${m.uid}</strong></td>
                   <td>${m.full_name}<br><small class="text-muted">${m.mobile}</small></td>
-                  <td>${m.house_name}</td>
                   <td>${m.group_code}</td>
                   <td>${formatCurrency(m.tuition_rate)}</td>
                   <td>${m.is_active ? '<span class="badge badge-confirmed">Active</span>' : '<span class="badge badge-cancelled">Inactive</span>'}</td>
@@ -347,11 +363,39 @@
       modal.innerHTML = `
         <div class="modal">
           <div class="modal-header">
-            <h3>${m.uid} – ${m.full_name}</h3>
+            <h3>Edit – ${m.uid}</h3>
             <button class="modal-close" onclick="closeModal()">&times;</button>
           </div>
-          <p class="text-muted mb-2">${m.house_name || ''} • Group ${m.group_code} • ${m.mobile}</p>
-          
+
+          <div class="card-title">വിവരങ്ങൾ Edit</div>
+          <div class="form-group">
+            <label>Full Name *</label>
+            <input id="edit-name" class="form-control" value="${(m.full_name || '').replace(/"/g, '&quot;')}" />
+          </div>
+          <div class="form-group">
+            <label>House Name</label>
+            <input id="edit-house" class="form-control" value="${(m.house_name || '').replace(/"/g, '&quot;')}" />
+          </div>
+          <div class="form-group">
+            <label>Group</label>
+            <select id="edit-group" class="form-control">
+              ${'ABCDEFGH'.split('').map(g => `<option value="${g}" ${m.group_code===g?'selected':''}>${g}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Mobile (WhatsApp)</label>
+            <input id="edit-mobile" class="form-control" value="${m.mobile || ''}" />
+          </div>
+          <div class="form-group">
+            <label>Joining Date</label>
+            <input type="date" id="edit-join" class="form-control" value="${m.joining_date || ''}" />
+          </div>
+          <div class="form-group">
+            <label>Tuition Rate (₹/month)</label>
+            <input type="number" id="edit-rate" class="form-control" value="${m.tuition_rate || 100}" />
+          </div>
+          <button class="btn btn-primary btn-block mb-2" onclick="saveMemberEdit('${m.id}')">Save Details</button>
+
           <div class="table-wrap mb-2">
             <table>
               <thead>
@@ -372,12 +416,12 @@
           </div>
 
           <div class="form-group">
-            <label>Change Tuition Rate</label>
+            <label>Tuition rate change (future months)</label>
             <div class="flex gap-1">
               <input type="number" id="new-rate" class="form-control" value="${m.tuition_rate}" style="flex:1" />
               <input type="month" id="rate-from" class="form-control" style="flex:1" />
             </div>
-            <button class="btn btn-outline btn-sm mt-1" onclick="changeRate('${m.id}')">Update Rate</button>
+            <button class="btn btn-outline btn-sm mt-1" onclick="changeRate('${m.id}')">Update Rate from Month</button>
           </div>
 
           <div class="form-group">
@@ -390,12 +434,62 @@
             <button class="btn btn-outline btn-sm mt-1" onclick="updateOpening('${m.id}')">Save Opening</button>
           </div>
 
+          <div class="form-group">
+            <label>Reset Password (new password)</label>
+            <div class="flex gap-1">
+              <input type="text" id="reset-pw" class="form-control" placeholder="New password / mobile" style="flex:1" />
+              <button class="btn btn-gold btn-sm" onclick="resetMemberPassword('${m.uid}')">Reset</button>
+            </div>
+            <p class="text-muted" style="font-size:0.75rem">Supabase Auth-ൽ password change ചെയ്യാൻ Edge Function വേണം. ഇല്ലെങ്കിൽ Dashboard → Users-ൽ change ചെയ്യുക.</p>
+          </div>
+
           <button class="btn btn-danger btn-sm" onclick="toggleActive('${m.id}', ${!m.is_active})">
             ${m.is_active ? 'Deactivate' : 'Activate'}
           </button>
         </div>
       `;
       document.body.appendChild(modal);
+    }
+
+    async function saveMemberEdit(id) {
+      const payload = {
+        full_name: document.getElementById('edit-name').value.trim(),
+        house_name: document.getElementById('edit-house').value.trim() || null,
+        group_code: document.getElementById('edit-group').value,
+        mobile: document.getElementById('edit-mobile').value.trim(),
+        joining_date: document.getElementById('edit-join').value,
+        tuition_rate: Number(document.getElementById('edit-rate').value) || 100
+      };
+      if (!payload.full_name) { showToast('Name required', 'error'); return; }
+      const { error } = await sb.from('members').update(payload).eq('id', id);
+      if (error) showToast(error.message, 'error');
+      else {
+        showToast('Member updated');
+        closeModal();
+        await loadMembers();
+        renderMembers(document.getElementById('app'));
+      }
+    }
+
+    async function resetMemberPassword(uid) {
+      const pw = document.getElementById('reset-pw').value;
+      if (!pw || pw.length < 6) { showToast('Password min 6 characters', 'error'); return; }
+      try {
+        const { data, error } = await sb.functions.invoke('create-member', {
+          body: {
+            uid,
+            full_name: allMembers.find(x => x.uid === uid)?.full_name || uid,
+            group_code: allMembers.find(x => x.uid === uid)?.group_code || 'A',
+            mobile: pw.replace(/\D/g, '').length === 10 ? pw.replace(/\D/g, '') : (allMembers.find(x => x.uid === uid)?.mobile || '0000000000'),
+            tuition_rate: allMembers.find(x => x.uid === uid)?.tuition_rate || 100
+          }
+        });
+        // Better: dedicated reset - for now instruct dashboard
+        if (error) throw error;
+        showToast('Try login with new setup. Or set password in Supabase Auth → Users');
+      } catch (e) {
+        showToast('Password reset: Supabase Dashboard → Authentication → Users → find ' + uid.toLowerCase() + '@qis.in → Reset password', 'info');
+      }
     }
 
     async function changeRate(memberId) {
@@ -435,6 +529,201 @@
       closeModal();
       await loadMembers();
       renderMembers(document.getElementById('app'));
+    }
+
+    // ===================== PAY LIST (balances by fund) =====================
+    async function renderPayList(app) {
+      app.innerHTML = `<div class="spinner"></div>`;
+      await loadMembers();
+      const rows = [];
+      for (const m of allMembers.filter(x => x.is_active)) {
+        let fins = [];
+        try {
+          const { data } = await sb.rpc('get_member_financials', { p_member_id: m.id });
+          fins = data || [];
+        } catch (e) { fins = []; }
+        const map = {};
+        fins.forEach(f => { map[f.fund] = Number(f.balance) || 0; });
+        const t = map.tuition || 0, r = map.ramadan || 0, f = map.food || 0;
+        rows.push({
+          uid: m.uid,
+          name: m.full_name,
+          house: m.house_name || '',
+          tuition: t,
+          food: f,
+          ramadan: r,
+          total: t + r + f
+        });
+      }
+      rows.sort((a, b) => a.uid.localeCompare(b.uid));
+
+      app.innerHTML = `
+        <div class="card">
+          <div class="flex-between mb-2">
+            <div class="card-title" style="margin:0">Payment List (Outstanding)</div>
+            <button class="btn btn-outline btn-sm" onclick="exportPayListCSV()">Export CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>UID</th>
+                  <th>Name</th>
+                  <th>House</th>
+                  <th>Tuition</th>
+                  <th>Food</th>
+                  <th>Ramadan</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td><strong>${r.uid}</strong></td>
+                    <td>${r.name}</td>
+                    <td>${r.house}</td>
+                    <td>${formatCurrency(r.tuition)}</td>
+                    <td>${formatCurrency(r.food)}</td>
+                    <td>${formatCurrency(r.ramadan)}</td>
+                    <td><strong>${formatCurrency(r.total)}</strong></td>
+                  </tr>
+                `).join('') || '<tr><td colspan="7">No members</td></tr>'}
+                <tr class="total-row">
+                  <td colspan="3">TOTAL</td>
+                  <td>${formatCurrency(rows.reduce((s,r)=>s+r.tuition,0))}</td>
+                  <td>${formatCurrency(rows.reduce((s,r)=>s+r.food,0))}</td>
+                  <td>${formatCurrency(rows.reduce((s,r)=>s+r.ramadan,0))}</td>
+                  <td>${formatCurrency(rows.reduce((s,r)=>s+r.total,0))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      window._payListRows = rows;
+    }
+
+    function exportPayListCSV() {
+      const rows = window._payListRows || [];
+      const header = 'UID,Name,House Name,Tuition Fee,Food,Ramadan,Total';
+      const lines = rows.map(r =>
+        [r.uid, r.name, r.house, r.tuition, r.food, r.ramadan, r.total]
+          .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')
+      );
+      const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qis-payment-list.csv';
+      a.click();
+    }
+
+    // ===================== MONTHLY PAYMENT LIST =====================
+    async function renderMonthlyList(app) {
+      const now = new Date();
+      const monthVal = now.toISOString().slice(0, 7);
+      app.innerHTML = `
+        <div class="card">
+          <div class="card-title">Monthly Payment List</div>
+          <div class="form-group">
+            <label>Month</label>
+            <input type="month" id="monthly-month" class="form-control" value="${monthVal}" onchange="loadMonthlyTable()" />
+          </div>
+          <div id="monthly-table"><div class="spinner"></div></div>
+        </div>
+      `;
+      loadMonthlyTable();
+    }
+
+    async function loadMonthlyTable() {
+      const el = document.getElementById('monthly-table');
+      if (!el) return;
+      el.innerHTML = `<div class="spinner"></div>`;
+      const month = document.getElementById('monthly-month').value;
+      const start = month + '-01';
+      const endDate = new Date(month + '-01');
+      endDate.setMonth(endDate.getMonth() + 1);
+      const end = endDate.toISOString().slice(0, 10);
+
+      const { data: payments, error } = await sb
+        .from('payments')
+        .select(`
+          id, payment_number, total_amount, payment_date, status, transaction_id,
+          members (uid, full_name, house_name),
+          payment_allocations (fund, amount)
+        `)
+        .eq('status', 'confirmed')
+        .gte('payment_date', start)
+        .lt('payment_date', end)
+        .order('payment_date', { ascending: true });
+
+      if (error) {
+        el.innerHTML = `<div class="alert alert-error">${error.message}</div>`;
+        return;
+      }
+
+      const list = payments || [];
+      el.innerHTML = `
+        <p class="text-muted mb-1">${list.length} confirmed payments</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>UID</th>
+                <th>Name</th>
+                <th>House</th>
+                <th>Tuition</th>
+                <th>Food</th>
+                <th>Ramadan</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map(p => {
+                const m = p.members || {};
+                const alloc = {};
+                (p.payment_allocations || []).forEach(a => { alloc[a.fund] = Number(a.amount) || 0; });
+                return `<tr>
+                  <td>${formatDate(p.payment_date)}</td>
+                  <td><strong>${m.uid || ''}</strong></td>
+                  <td>${m.full_name || ''}</td>
+                  <td>${m.house_name || ''}</td>
+                  <td>${formatCurrency(alloc.tuition || 0)}</td>
+                  <td>${formatCurrency(alloc.food || 0)}</td>
+                  <td>${formatCurrency(alloc.ramadan || 0)}</td>
+                  <td><strong>${formatCurrency(p.total_amount)}</strong></td>
+                </tr>`;
+              }).join('') || '<tr><td colspan="8">No payments this month</td></tr>'}
+              <tr class="total-row">
+                <td colspan="4">TOTAL</td>
+                <td>${formatCurrency(list.reduce((s,p)=>s+((p.payment_allocations||[]).find(a=>a.fund==='tuition')?.amount||0),0))}</td>
+                <td>${formatCurrency(list.reduce((s,p)=>s+((p.payment_allocations||[]).find(a=>a.fund==='food')?.amount||0),0))}</td>
+                <td>${formatCurrency(list.reduce((s,p)=>s+((p.payment_allocations||[]).find(a=>a.fund==='ramadan')?.amount||0),0))}</td>
+                <td>${formatCurrency(list.reduce((s,p)=>s+Number(p.total_amount||0),0))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button class="btn btn-outline btn-sm mt-2" onclick="exportMonthlyCSV()">Export CSV</button>
+      `;
+      window._monthlyPays = list;
+    }
+
+    function exportMonthlyCSV() {
+      const list = window._monthlyPays || [];
+      const header = 'Date,UID,Name,House,Tuition,Food,Ramadan,Total,Txn';
+      const lines = list.map(p => {
+        const m = p.members || {};
+        const alloc = {};
+        (p.payment_allocations || []).forEach(a => { alloc[a.fund] = a.amount; });
+        return [p.payment_date, m.uid, m.full_name, m.house_name, alloc.tuition||0, alloc.food||0, alloc.ramadan||0, p.total_amount, p.transaction_id||'']
+          .map(v => '"' + String(v??'').replace(/"/g,'""') + '"').join(',');
+      });
+      const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qis-monthly-payments.csv';
+      a.click();
     }
 
     // ===================== PAYMENTS =====================
