@@ -939,13 +939,13 @@
           ` : ''}
           <div class="table-wrap mt-2">
             <table>
-              <thead><tr><th>UID</th><th>Name</th><th>Group</th><th>Mobile</th><th>Rate</th></tr></thead>
+              <thead><tr><th>UID</th><th>Name</th><th>House Name</th><th>Mobile</th><th>Rate</th></tr></thead>
               <tbody>
                 ${valid.slice(0, 20).map(v => `
                   <tr>
                     <td>${v.uid}</td>
                     <td>${v.full_name}</td>
-                    <td>${v.group_code}</td>
+                    <td>${v.house_name}</td>
                     <td>${v.mobile}</td>
                     <td>${v.tuition_rate}</td>
                   </tr>
